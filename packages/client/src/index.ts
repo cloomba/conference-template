@@ -117,7 +117,7 @@ export const createClient = (options: CloombaClientOptions) => {
             request<FeaturedList>(slugPath(slug, '/credits'), query),
         /** The agenda in running order, speakers nested on each session. */
         listSessions: (slug: string) => request<SessionList>(slugPath(slug, '/sessions')),
-        /** Wall photos and videos — optionally narrowed by kind. */
+        /** The event's photos and videos — optionally narrowed by kind. */
         listMedia: (slug: string, query?: Query<'listMedia'>) => request<MediaList>(slugPath(slug, '/media'), query),
         /** Ticket tiers with prices and seats left. */
         listTicketTypes: (slug: string) => request<TicketTypeList>(slugPath(slug, '/ticket-types')),
