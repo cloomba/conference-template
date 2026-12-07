@@ -14,7 +14,8 @@ const [event, sessions, speakers, sponsors] = await Promise.all([
 
 const days = groupByDay(sessions, event.timezone).length
 const talks = sessions.filter((s) => s.location !== null).length
-const guests = event.guest_counts.confirmed.guests
+// The people coming, as the event's own page counts them for a visitor.
+const guests = event.tab_counts.going
 
 const stats = [
     { value: speakers.length, label: t('stats.speakers') },

@@ -21,7 +21,7 @@ const tiers = items.filter((tier) => tier.visibility === 'public')
 // pay-what-you-want tier's price is its minimum; at 0 it's simply free.
 const priceLabel = (tier: (typeof tiers)[number]): string => {
     if (tier.price_kind === 'request') return t('tickets.price_on_request')
-    if (tier.price_cents === 0) return t('tickets.free')
+    if (tier.price_cents === 0 || tier.currency === null) return t('tickets.free')
     const amount = formatMoney(tier.price_cents, tier.currency, locale)
     return tier.price_kind === 'variable' ? t('tickets.price_from', { price: amount }) : amount
 }

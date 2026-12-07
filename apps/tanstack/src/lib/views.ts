@@ -8,7 +8,7 @@
 // around the dash in "November 3 – 4", Node's ICU 78 thin ones). A string
 // formatted twice would fail hydration; formatted once, it can't.
 
-import type { Location } from '@cloomba/client'
+import type { EventPlace } from '@cloomba/client'
 
 import type { SocialIconLink } from './site'
 
@@ -18,7 +18,7 @@ export interface EventSummary {
     dates: string
     // "Bratislava, SK" — empty when the event has no city.
     place: string
-    location: Location
+    location: EventPlace
     cover_url: string | null
 }
 

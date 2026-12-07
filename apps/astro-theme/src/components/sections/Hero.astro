@@ -23,7 +23,7 @@ const place = [event.location.city, event.location.country].filter(Boolean).join
 //            (above it on phones). Square is Cloomba's cover shape.
 // Both frames have a fixed aspect: the API sends no image dimensions, and a
 // fixed frame is what keeps the page from shifting as the image loads.
-const square = config.site.hero_image ? null : event.cover_url
+const square = config.site.hero_image ? null : (event.cover?.url ?? null)
 const wide = config.site.hero_image ?? '/placeholders/hero.svg'
 ---
 

@@ -7,7 +7,7 @@
 // four of them.
 
 import { createClient } from '@cloomba/client'
-import { toAgendaSlots } from '@cloomba/core'
+import { toAgendaSlots, withAccount, withoutApproximatePin } from '@cloomba/core'
 
 import { config } from './config'
 import { apiBaseUrl, apiKey, usingDemoKey } from './env'
@@ -42,12 +42,18 @@ const cached = <T>(load: () => Promise<T>): (() => Promise<T>) => {
     }
 }
 
-export const loadEvent = cached(() => api.getEvent(config.event.slug))
-export const loadFeatured = cached(() => api.listCredits(config.event.slug))
+// A hidden venue's coordinates are approximate for a visitor: never a pin on this site.
+export const loadEvent = cached(async () => withoutApproximatePin(await api.getEvent(config.event.slug)))
+// A credit linked to a Cloomba account may have no name or photo of its own; `withAccount`
+// gives every page the ones a visitor sees.
+export const loadFeatured = cached(async () => {
+    const { items } = await api.listCredits(config.event.slug)
+    return { items: items.map(withAccount) }
+})
 export const loadTicketTypes = cached(() => api.listTicketTypes(config.event.slug))
 export const loadSessions = cached(async () => {
     const { items } = await api.listSessions(config.event.slug)
-    return toAgendaSlots(items)
+    return toAgendaSlots(items.map((session) => ({ ...session, speakers: session.speakers.map(withAccount) })))
 })
 
 // Convenience slices over the featured list.

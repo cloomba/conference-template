@@ -52,7 +52,7 @@ const REVEAL =
     'motion-safe:supports-[animation-timeline:view()]:animate-reveal motion-safe:supports-[animation-timeline:view()]:[animation-timeline:view()] motion-safe:supports-[animation-timeline:view()]:[animation-range:entry_0%_entry_35%]'
 ---
 
-<Base ogImage={event.cover_url}>
+<Base ogImage={event.cover?.url ?? null}>
     <EventJsonLd />
     {
         config.sections.map((name) => {

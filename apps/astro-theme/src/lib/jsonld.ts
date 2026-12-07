@@ -13,7 +13,7 @@
 // eventStatus, endDate, performer) is filled from the same event payload, so a
 // session page carries the conference's context instead of a bare stub.
 
-import type { EventDetail, Featured, Location, TicketType } from '@cloomba/client'
+import type { Credit, Event, EventPlace, TicketType } from '@cloomba/client'
 
 import { config } from './config'
 
@@ -22,17 +22,17 @@ export const absoluteUrl = (path: string): string =>
 
 // Online or in person. `hybrid` is being retired from the API and reads as in
 // person here, so this keeps compiling once the value is gone.
-const attendanceMode = (format: EventDetail['format']): string =>
+const attendanceMode = (format: Event['format']): string =>
     format === 'online'
         ? 'https://schema.org/OnlineEventAttendanceMode'
         : 'https://schema.org/OfflineEventAttendanceMode'
 
-const eventStatus = (status: EventDetail['status']): string =>
+const eventStatus = (status: Event['status']): string =>
     status === 'cancelled' ? 'https://schema.org/EventCancelled' : 'https://schema.org/EventScheduled'
 
 // `room` is the session's free-text room/track/stage. It qualifies the venue
 // name; the address always comes from the event itself.
-const placeNode = (venue: Location, room?: string | null) => {
+const placeNode = (venue: EventPlace, room?: string | null) => {
     const hasParts = Boolean(venue.address || venue.city || venue.country)
     if (!hasParts && !venue.name) return undefined
     return {
@@ -56,12 +56,12 @@ const placeNode = (venue: Location, room?: string | null) => {
 }
 
 // A Place, or a VirtualLocation for an online event — the shape Google documents.
-export const locationNode = (event: EventDetail, room?: string | null) => {
+export const locationNode = (event: Event, room?: string | null) => {
     if (event.format !== 'online') return placeNode(event.location, room)
     return event.online_url ? { '@type': 'VirtualLocation', url: event.online_url } : undefined
 }
 
-const performerNodes = (speakers: Pick<Featured, 'name'>[]) => {
+const performerNodes = (speakers: Pick<Credit, 'name'>[]) => {
     const named = speakers.filter((speaker) => speaker.name)
     // Omitted rather than empty: a break or a lunch slot genuinely has nobody
     // on stage, and `performer: []` reads as malformed.
@@ -71,8 +71,8 @@ const performerNodes = (speakers: Pick<Featured, 'name'>[]) => {
 
 // The event cover, falling back to the site's share image so that a fork with
 // no cover uploaded still ships an image with its rich result.
-const imageUrl = (event: EventDetail): string | undefined =>
-    event.cover_url ?? (config.site.og_image ? absoluteUrl(config.site.og_image) : undefined)
+const imageUrl = (event: Event): string | undefined =>
+    event.cover?.url ?? (config.site.og_image ? absoluteUrl(config.site.og_image) : undefined)
 
 export const organizerNode = () => ({
     '@type': 'Organization',
@@ -96,8 +96,8 @@ export const offerNodes = (ticketTypes: TicketType[]) =>
         }))
 
 interface ConferenceInput {
-    event: EventDetail
-    speakers: Pick<Featured, 'name'>[]
+    event: Event
+    speakers: Pick<Credit, 'name'>[]
     ticketTypes: TicketType[]
     description?: string
 }
@@ -124,17 +124,17 @@ export const conferenceEventNode = ({ event, speakers, ticketTypes, description 
 }
 
 interface SessionInput {
-    event: EventDetail
+    event: Event
     session: {
         title: string
         description?: string | null
         location: string | null
         starts_at: Date
         ends_at: Date
-        speakers: Pick<Featured, 'name'>[]
+        speakers: Pick<Credit, 'name'>[]
     }
     path: string
-    speakers: Pick<Featured, 'name'>[]
+    speakers: Pick<Credit, 'name'>[]
     ticketTypes: TicketType[]
     description?: string
 }

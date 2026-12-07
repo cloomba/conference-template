@@ -2,8 +2,9 @@
 // language. SERVER-ONLY. Every server function returns these, never a raw API
 // object — see src/lib/views.ts for why the formatting happens here.
 
-import type { EventDetail, Featured, TicketType } from '@cloomba/client'
+import type { Credit, Event, TicketType } from '@cloomba/client'
 import {
+    eventPageUrl,
     formatDateSpan,
     formatDayHeading,
     formatMinutesOfDay,
@@ -12,6 +13,7 @@ import {
     groupByDay,
     groupByLocation,
     minutesOfDay,
+    openCallUrl,
     sortSponsors,
     SPONSOR_TIER_ORDER,
     type AgendaSlot,
@@ -35,10 +37,11 @@ import type {
 } from '@/lib/views'
 
 import type { ContentEntry } from './content'
+import { embedOrigin } from './env'
 import { socialLink } from './socials'
 import { locale, t } from './strings'
 
-export const toEventSummary = (event: EventDetail): EventSummary => ({
+export const toEventSummary = (event: Event): EventSummary => ({
     title: event.title,
     dates: formatDateSpan(
         new Date(event.starts_at),
@@ -48,7 +51,7 @@ export const toEventSummary = (event: EventDetail): EventSummary => ({
     ),
     place: [event.location.city, event.location.country].filter(Boolean).join(', '),
     location: event.location,
-    cover_url: event.cover_url,
+    cover_url: event.cover?.url ?? null,
 })
 
 export const toSessionLine = (slot: AgendaSlot, timezone: string): SessionLine => ({
@@ -73,7 +76,7 @@ export const toAgendaPreview = (slots: AgendaSlot[], timezone: string): AgendaPr
 
 export const countDays = (slots: AgendaSlot[], timezone: string): number => groupByDay(slots, timezone).length
 
-export const toPerson = (entry: Pick<Featured, 'hash' | 'name' | 'headline' | 'image_url'>): Person => ({
+export const toPerson = (entry: Pick<Credit, 'hash' | 'name' | 'headline' | 'image_url'>): Person => ({
     hash: entry.hash,
     name: entry.name,
     headline: entry.headline,
@@ -81,7 +84,7 @@ export const toPerson = (entry: Pick<Featured, 'hash' | 'name' | 'headline' | 'i
     path: speakerPath(entry),
 })
 
-export const toHost = (entry: Featured): Host => ({
+export const toHost = (entry: Credit): Host => ({
     hash: entry.hash,
     name: entry.name,
     headline: entry.headline,
@@ -90,15 +93,20 @@ export const toHost = (entry: Featured): Host => ({
     link: entry.link ? socialLink(entry.link) : null,
 })
 
-export const toOrganization = (entry: Featured): Organization => ({
+export const toOrganization = (entry: Credit): Organization => ({
     hash: entry.hash,
     name: entry.name,
     link: entry.link,
     image_url: entry.image_url,
 })
 
-export const toOpenCall = (call: NonNullable<EventDetail['open_cfp']>, timezone: string): OpenCall => ({
-    url: call.url,
+// A call for papers lives on the event's community: its page is on Cloomba.
+export const toOpenCall = (
+    call: NonNullable<Event['open_cfp']>,
+    communitySlug: string,
+    timezone: string
+): OpenCall => ({
+    url: openCallUrl(embedOrigin, communitySlug, call.ref),
     line: [
         call.title,
         call.closes_at &&
@@ -109,7 +117,7 @@ export const toOpenCall = (call: NonNullable<EventDetail['open_cfp']>, timezone:
 })
 
 // Sponsors grouped by tier, tiers in their fixed order, empty tiers dropped.
-export const toSponsorTiers = (entries: Featured[]): SponsorTierGroup[] => {
+export const toSponsorTiers = (entries: Credit[]): SponsorTierGroup[] => {
     const sorted = sortSponsors(entries)
     return SPONSOR_TIER_ORDER.map((tier) => ({
         tier,
@@ -129,7 +137,7 @@ export const toSponsorTiers = (entries: Featured[]): SponsorTierGroup[] => {
 // pay-what-you-want tier's price is its minimum; at 0 it's simply free.
 const priceLabel = (tier: TicketType): string => {
     if (tier.price_kind === 'request') return t('tickets.price_on_request')
-    if (tier.price_cents === 0) return t('tickets.free')
+    if (tier.price_cents === 0 || tier.currency === null) return t('tickets.free')
     const amount = formatMoney(tier.price_cents, tier.currency, locale)
     return tier.price_kind === 'variable' ? t('tickets.price_from', { price: amount }) : amount
 }
@@ -224,7 +232,7 @@ const toDayGrid = (slots: SlotWithSpeakers[], timezone: string): DayGrid => {
     }
 }
 
-export const toAgendaPage = (event: EventDetail, slots: SlotWithSpeakers[]): AgendaPage => ({
+export const toAgendaPage = (event: Event, slots: SlotWithSpeakers[]): AgendaPage => ({
     timezone: event.timezone,
     eventStartsAt: event.starts_at,
     rooms: roomsOf(slots),
@@ -234,7 +242,7 @@ export const toAgendaPage = (event: EventDetail, slots: SlotWithSpeakers[]): Age
         entries: day.slots.map((slot) => toAgendaEntry(slot, event.timezone)),
         grid: roomsOf(day.slots).length > 1 ? toDayGrid(day.slots, event.timezone) : null,
     })),
-    eventUrl: event.url,
+    eventUrl: eventPageUrl(embedOrigin, event.slug),
 })
 
 // "Tuesday, November 3 · 09:00 – 10:00 · Main Hall"

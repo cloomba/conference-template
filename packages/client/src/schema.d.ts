@@ -13,27 +13,28 @@ export interface paths {
         }
         /**
          * List the calendar's events
-         * @description The key's calendar's events, newest start date first. Returns the base event
-         *     shape — guest counts and registration questions are detail-only
-         *     (see `GET /events/{slug}`). A `read_public` key lists only public
-         *     events that are published or completed.
+         * @description The events of the key's calendar as its **Events** page in the app lists
+         *     them to the people who run it: drafts and private events included, the
+         *     coming ones soonest first. `time=past` gives the ended ones, newest first.
+         *
+         *     With `since`, the answer is every event changed after that moment, ended
+         *     ones too, and carries `timestamp` for the next call.
+         *
+         *     A `read_public` key gets the list of `GET /calendar/events` instead.
          */
         get: operations['listEvents']
         put?: never
         /**
          * Create an event
-         * @description Creates an event in the key's calendar. **Requires a key with the
-         *     `read_write` scope** (`api_scope_forbidden` otherwise).
+         * @description Creates an event on the key's calendar, as the app's own event form does,
+         *     with one free ticket type. It is a draft unless `status` is `published`.
          *
-         *     Send `external_id` and this becomes an **upsert**: if an event of the key's
-         *     calendar already carries that id, it is updated instead and the response is `200`
-         *     rather than `201`. That makes a retry or a repeated sync safe, and means
-         *     you never have to store or guess our `slug`. Without `external_id`, every
-         *     call creates a new event. The event it matches must be one the key
-         *     reaches, or the call answers `403 api_scope_forbidden`.
+         *     With `external_id`, a second call with an id the calendar already holds
+         *     updates that event and answers `200` instead of `201`, so a sync can push
+         *     the same event again without making a duplicate.
          *
-         *     The event is created with a single free "Standard" ticket tier. Set
-         *     `status` to `published` to make it live immediately.
+         *     When `location` has an address and no coordinates, the address is looked
+         *     up and the coordinates stored.
          */
         post: operations['createEvent']
         delete?: never
@@ -51,16 +52,12 @@ export interface paths {
         }
         /**
          * Get one event
-         * @description The base event shape plus guest counts (`guest_counts`), remaining
-         *     capacity (`spots_remaining`, `null` when uncapped), and the
-         *     registration-question schema (`registration_questions`). Attendee
-         *     answers correlate to these questions by `label`. `open_cfp` is the
-         *     event's open call for papers, with a link to its page.
-         *
-         *     A `read_public` key reads the event as a signed-out visitor sees it
-         *     (see Scopes): a draft or private event answers `403 api_scope_forbidden`.
-         *     An event from another calendar that the key's calendar page lists opens
-         *     in the visitor's view too (see Calendar).
+         * @description The event as its page in the app shows it: the description, time and
+         *     place, ticket types, registration questions, the people who run it and
+         *     an open call for papers. A `read` or `read_write` key reads it as the
+         *     calendar's owner does, with the organizer's settings and the guest
+         *     counts by tab (`tab_counts`). A `read_public` key, and any key on an
+         *     event its community page only lists, reads it as a signed-out visitor.
          */
         get: operations['getEvent']
         put?: never
@@ -70,18 +67,10 @@ export interface paths {
         head?: never
         /**
          * Update an event
-         * @description Partial update — only the fields you send are changed. **Requires a key
-         *     with the `read_write` scope.**
-         *
-         *     Changing `starts_at` / `ends_at` reschedules attendee reminders and
-         *     refreshes issued wallet passes; changing `capacity` reconciles the
-         *     waitlist. Attendees are not emailed — announce changes with an event
-         *     update in the app.
-         *
-         *     `status` moves between `draft` and `published` only. A cancelled event
-         *     answers `409 event_cancelled` and a completed one `422 event_ended` when
-         *     `status` is sent; every other field can still be edited on both. To
-         *     cancel an event, use `POST /events/{slug}/cancel`.
+         * @description Changes only the fields sent, as the app's event form does. New times
+         *     reschedule the reminders and refresh wallet passes; guests are not
+         *     emailed. `status` moves between `draft` and `published`; cancelling is
+         *     its own operation.
          */
         patch: operations['updateEvent']
         trace?: never
@@ -97,18 +86,214 @@ export interface paths {
         put?: never
         /**
          * Cancel an event
-         * @description Cancels the event. **Requires a key with the `read_write` scope.**
-         *
-         *     This is the same cancel as in the app, and it acts on every guest: paid
-         *     tickets are refunded, every other registration is cancelled, and each
-         *     guest receives a cancellation email in their language. `message`, when
-         *     sent, appears in that email above the refund line. A cancelled event
-         *     stays readable, with `status: cancelled`.
-         *
-         *     An event can be cancelled only before it starts; a recurring series, while
-         *     a session is still ahead.
+         * @description Cancels the event as the app does: every registration is cancelled and
+         *     every guest gets the cancellation email, with `message` in it when given.
+         *     Card payments are refunded too, unless `refund` is `false`, as the app's
+         *     switch decides.
          */
         post: operations['cancelEvent']
+        delete?: never
+        options?: never
+        head?: never
+        patch?: never
+        trace?: never
+    }
+    '/events/{slug}/cover': {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        get?: never
+        /**
+         * Set the cover
+         * @description Sets the cover from exactly one of `cover_url` (an image on another
+         *     site, copied in once and fitted into a square with bars added, never
+         *     cropped) or `preset_key` (one of `GET /cover-presets`). Sending the same
+         *     `cover_url` again changes nothing.
+         */
+        put: operations['setEventCover']
+        post?: never
+        /** Remove the cover */
+        delete: operations['clearEventCover']
+        options?: never
+        head?: never
+        patch?: never
+        trace?: never
+    }
+    '/cover-presets': {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        /**
+         * List the stock covers
+         * @description The cover library of the app. Use a `key` as `preset_key` on `PUT /events/{slug}/cover`.
+         */
+        get: operations['listCoverPresets']
+        put?: never
+        post?: never
+        delete?: never
+        options?: never
+        head?: never
+        patch?: never
+        trace?: never
+    }
+    '/events/{slug}/ticket-types': {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        /**
+         * List ticket types
+         * @description The event's ticket types in display order, with prices and the seats left, as its page shows them.
+         */
+        get: operations['listTicketTypes']
+        put?: never
+        post?: never
+        delete?: never
+        options?: never
+        head?: never
+        patch?: never
+        trace?: never
+    }
+    '/events/{slug}/rsvps': {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        /**
+         * List an event's guests
+         * @description The event's guest list as the app shows it to its organizers: one row
+         *     per registration, with the guest, their ticket type and tickets, payment,
+         *     check-in, contact details and answers; oldest registration first unless
+         *     `order` is set. With no `status`, a person who cancelled and registered
+         *     again shows once, by the live registration.
+         *
+         *     With `since`, the answer is every registration changed after that
+         *     moment (a check-in and a cancellation are changes), each row on its
+         *     own, and carries `timestamp` for the next call.
+         *
+         *     On a recurring series, `drop_ins` lists the people who booked single
+         *     sessions without a pass.
+         */
+        get: operations['listGuests']
+        put?: never
+        post?: never
+        delete?: never
+        options?: never
+        head?: never
+        patch?: never
+        trace?: never
+    }
+    '/events/{slug}/rsvps/{qr_token}': {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        /**
+         * Look up one guest
+         * @description One registration, as its row of the guest list, found by what a ticket's QR code holds.
+         */
+        get: operations['getGuest']
+        put?: never
+        post?: never
+        delete?: never
+        options?: never
+        head?: never
+        patch?: never
+        trace?: never
+    }
+    '/events/{slug}/rsvps/{qr_token}/check-in': {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        get?: never
+        put?: never
+        /**
+         * Check a guest in
+         * @description Checks in the one admission the token names, so a party arrives one
+         *     ticket at a time. Only a `confirmed` registration can be checked in.
+         *     `already_checked_in` is true when that admission was in before this
+         *     call. Devices open on the event's check-in screen update at once.
+         */
+        post: operations['checkInGuest']
+        delete?: never
+        options?: never
+        head?: never
+        patch?: never
+        trace?: never
+    }
+    '/events/{slug}/rsvps/{qr_token}/uncheck-in': {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        get?: never
+        put?: never
+        /**
+         * Undo a check-in
+         * @description Undoes the check-in of the one admission the token names, for a mistaken scan. One that is not checked in stays as it is.
+         */
+        post: operations['uncheckInGuest']
+        delete?: never
+        options?: never
+        head?: never
+        patch?: never
+        trace?: never
+    }
+    '/events/{slug}/rsvps/{qr_token}/approve': {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        get?: never
+        put?: never
+        /**
+         * Approve a join request
+         * @description Says yes to a registration waiting for approval, as the app's Approve
+         *     does, and the guest gets the same email. A free request is confirmed,
+         *     or put on the waitlist when the event is full. A card-paid one holds
+         *     the seat and asks the guest to pay within `pay_within_hours`. A
+         *     rejected request can be approved after all.
+         */
+        post: operations['approveGuest']
+        delete?: never
+        options?: never
+        head?: never
+        patch?: never
+        trace?: never
+    }
+    '/events/{slug}/rsvps/{qr_token}/reject': {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        get?: never
+        put?: never
+        /**
+         * Reject a join request
+         * @description Says no to a registration waiting for approval, as the app's Reject does, and the guest gets the same email. It can be approved later after all.
+         */
+        post: operations['rejectGuest']
         delete?: never
         options?: never
         head?: never
@@ -123,33 +308,13 @@ export interface paths {
             cookie?: never
         }
         /**
-         * List an event's attendees
-         * @description The full registration list with contact data and answers (the same
-         *     data as the CSV export), oldest registration first.
+         * List an event's registrations (deprecated)
+         * @deprecated
+         * @description Deprecated: read `GET /events/{slug}/rsvps`. This list answers in the
+         *     shape a webhook carries a registration in: every registration on a row
+         *     of its own, a cancelled one beside the live one, oldest first.
          */
         get: operations['listAttendees']
-        put?: never
-        post?: never
-        delete?: never
-        options?: never
-        head?: never
-        patch?: never
-        trace?: never
-    }
-    '/events/{slug}/attendees/{qr_token}': {
-        parameters: {
-            query?: never
-            header?: never
-            path?: never
-            cookie?: never
-        }
-        /**
-         * Look up one registration
-         * @description Takes what check-in takes: the scanned string as-is — the
-         *     registration-level `qr_token`, any per-admission ticket token, or the
-         *     ticket's share URL that its QR code carries. URL-encode it in the path.
-         */
-        get: operations['getAttendee']
         put?: never
         post?: never
         delete?: never
@@ -166,43 +331,22 @@ export interface paths {
             cookie?: never
         }
         /**
-         * List speakers, organizers, partners, sponsors, and other credits
-         * @description The event's featured people and organizations — speakers, hosts,
-         *     organizers, partners, sponsors, and the rest of the kind set — in
-         *     display order: people first, then organizers, partners and sponsors.
-         *     One resource covers every kind; use `?kind=` to narrow it to one
-         *     kind or a few.
-         *
-         *     A person is either off-platform (its own `name`, `bio`, and
-         *     `image_url`) or a Cloomba account (`username` set, with `name` and
-         *     `image_url` falling back to that account's profile). Organizers,
-         *     partners and sponsors are organizations and never a Cloomba
-         *     account. `tier` is only meaningful for `kind = sponsor`; every other
-         *     kind reports the default `community`. Attached materials — slides,
-         *     recordings, documents — come through in `files`; a `read_public` key
-         *     gets none, since they are for the event's guests, and neither does a
-         *     key reading an event its calendar page lists from another calendar.
+         * List credits
+         * @description The event's credits as its page shows them: speakers and other people
+         *     first, then organizers, partners and sponsors, each with its `kind`.
+         *     A credit linked to a Cloomba account has that person in `user`, with
+         *     their name and avatar there, and its own `name` and `image_url` may be
+         *     null. A person's files come in `files` for a `read` or `read_write` key
+         *     on the calendar's own event; otherwise `files` is empty and
+         *     `file_count` says how many there are.
          */
         get: operations['listCredits']
         put?: never
         /**
          * Add a credit
-         * @description Adds a speaker, host, organizer, partner, sponsor or another credit to the
-         *     event, as in the app. **Requires a key with the `read_write` scope.**
-         *     `kind` and `name` are required; a missing name answers
-         *     `400 featured_subject_required`.
-         *
-         *     `image_url` sets the photo or logo: the image is copied to Cloomba, so the
-         *     URL only has to work during the call. A person's photo is padded to a
-         *     square for the round frames; an organization's logo keeps its shape. A
-         *     URL that cannot be fetched answers `422 image_fetch_failed` and adds
-         *     nothing.
-         *
-         *     A credit made here is never linked to a Cloomba account — linking one
-         *     notifies that person, so it is done in the app.
-         *
-         *     The event page shows the change at once, and webhooks receive
-         *     `event.content_changed`.
+         * @description Adds a credit, as the app does; the event page shows it at once.
+         *     `image_url` is copied in during the call. `username` links the credit to
+         *     that person's Cloomba account, and they are told they were listed.
          */
         post: operations['createCredit']
         delete?: never
@@ -223,23 +367,14 @@ export interface paths {
         post?: never
         /**
          * Remove a credit
-         * @description Removes the credit from the event and from every session it speaks at.
-         *     **Requires a key with the `read_write` scope.**
+         * @description The credit leaves the event and every session it spoke at.
          */
         delete: operations['deleteCredit']
         options?: never
         head?: never
         /**
          * Update a credit
-         * @description Partial update — only the fields you send change. **Requires a key with the
-         *     `read_write` scope.** `image_url` replaces the photo and `null` removes it.
-         *     Sending back the `image_url` the credit shows leaves the photo as it is; any
-         *     other image hosted by Cloomba is refused.
-         *
-         *     The app's rules apply: a credit with no account keeps a name
-         *     (`400 featured_subject_required`), a credit linked to an account stays a
-         *     person (`409 sponsor_cannot_be_user`), and a person with attached files
-         *     stays a person (`409 featured_files_people_only`).
+         * @description Changes only the fields sent. A new `image_url` replaces the image, `null` removes it, and the image the credit already shows, sent back, leaves it.
          */
         patch: operations['updateCredit']
         trace?: never
@@ -253,26 +388,13 @@ export interface paths {
         }
         /**
          * List the agenda
-         * @description The event's agenda sessions in running order, each carrying its
-         *     speakers. A speaker's `hash` is the same handle
-         *     `GET /events/{slug}/credits` returns, so the two lists join —
-         *     useful for keeping an external schedule page in sync.
-         *
-         *     `location` is free text: a room, track, or stage. Also served for an
-         *     event the key's calendar page lists from another calendar (see Calendar).
+         * @description The event's sessions in running order, each with its speakers. A speaker's `hash` is the one `GET /events/{slug}/credits` gives.
          */
         get: operations['listSessions']
         put?: never
         /**
          * Add a session
-         * @description Adds a session to the agenda, as in the app. **Requires a key with the
-         *     `read_write` scope.** `title`, `starts_at` and `ends_at` are required, and
-         *     a session ends at or after it starts. `speakers` lists credit `hash` values
-         *     in display order; each must be a person credited on this event, not an
-         *     organization.
-         *
-         *     The event page shows the change at once, and webhooks receive
-         *     `event.content_changed`.
+         * @description Adds a session to the agenda, as the app does; the event page shows it at once. `speakers` lists credit hashes.
          */
         post: operations['createSession']
         delete?: never
@@ -291,18 +413,13 @@ export interface paths {
         get?: never
         put?: never
         post?: never
-        /**
-         * Remove a session
-         * @description Removes the session from the agenda. **Requires a key with the `read_write` scope.**
-         */
+        /** Remove a session */
         delete: operations['deleteSession']
         options?: never
         head?: never
         /**
          * Update a session
-         * @description Partial update — only the fields you send change, and `speakers` replaces
-         *     the whole list (`[]` clears it). **Requires a key with the `read_write`
-         *     scope.**
+         * @description Changes only the fields sent. `speakers` replaces the whole list; `[]` clears it.
          */
         patch: operations['updateSession']
         trace?: never
@@ -315,46 +432,13 @@ export interface paths {
             cookie?: never
         }
         /**
-         * List the event's photos and videos
-         * @description Photos and videos posted to the event, newest first.
-         *     Use `?kind=image` for photos only.
-         *
-         *     `url` is the delivery URL for the original file; append resize
-         *     parameters as needed. `poster_url` and `duration` are set for videos
-         *     only. Each item reports the account that uploaded it.
-         *
-         *     They are for the event's guests unless the organizer makes them
-         *     public, so a `read_public` key gets an empty list until then.
+         * List photos and videos
+         * @description The photos and videos posted to the event, newest first, as its
+         *     **Photos** page shows them, each with its `kind`. A `read_public` key
+         *     reads them when the organizer made the event's photos public, and is
+         *     refused with `403 forbidden` otherwise.
          */
         get: operations['listMedia']
-        put?: never
-        post?: never
-        delete?: never
-        options?: never
-        head?: never
-        patch?: never
-        trace?: never
-    }
-    '/events/{slug}/ticket-types': {
-        parameters: {
-            query?: never
-            header?: never
-            path?: never
-            cookie?: never
-        }
-        /**
-         * List ticket tiers
-         * @description The event's ticket tiers with prices and remaining seats, in display
-         *     order. An attendee's `ticket_type.hash` matches a tier's `hash` here
-         *     — join on that, not on `name`, which is not unique within an event.
-         *
-         *     `spots_left` is `null` for an uncapped tier. Both `spots_left` and
-         *     `sold_out` are dashboard numbers rather than booking guarantees:
-         *     checkout additionally holds seats while a payment is in flight. Also
-         *     served for an event the key's calendar page lists from another
-         *     calendar (see Calendar).
-         */
-        get: operations['listTicketTypes']
         put?: never
         post?: never
         delete?: never
@@ -371,13 +455,10 @@ export interface paths {
             cookie?: never
         }
         /**
-         * List the files on the event
-         * @description The files attached to the event itself — a venue map, a programme — in
-         *     display order. A speaker's or another person's files come in that entry's
-         *     `files` on `GET /events/{slug}/credits`.
-         *
-         *     They are for the event's guests, so a `read_public` key answers
-         *     `403 api_scope_forbidden`.
+         * List files
+         * @description The event's files as its **Materials** section shows them, in groups:
+         *     the event's own (a venue map, a programme) under `owner: null`, then
+         *     each speaker's under their credit.
          */
         get: operations['listMaterials']
         put?: never
@@ -396,188 +477,14 @@ export interface paths {
             cookie?: never
         }
         /**
-         * List the organizer's updates
-         * @description The updates posted on the event, newest first. `visibility` says who reads
-         *     one on the event page: `public` — anyone who can open the event —
-         *     or `attendees` — the guests it was sent to. A `read_public` key gets the
-         *     `public` ones only.
+         * List updates
+         * @description The updates the organizers posted on the event, newest first. A `read`
+         *     or `read_write` key reads every one; a `read_public` key the public
+         *     ones. `audience.visibility` says who reads each.
          */
         get: operations['listUpdates']
         put?: never
         post?: never
-        delete?: never
-        options?: never
-        head?: never
-        patch?: never
-        trace?: never
-    }
-    '/events/{slug}/cover': {
-        parameters: {
-            query?: never
-            header?: never
-            path?: never
-            cookie?: never
-        }
-        get?: never
-        /**
-         * Set or replace the event cover
-         * @description Sets the event's cover image. **Requires a key with the `read_write`
-         *     scope.** Send exactly one of `cover_url` or `preset_key`.
-         *
-         *     `cover_url` is **mirrored** into our storage, never hot-linked — we fetch it
-         *     once and serve our own copy, so your link rotting doesn't break the event
-         *     page. The image is **letterboxed to a square, never cropped**: we can't know
-         *     which part of a wide image matters, so nothing is cut off.
-         *
-         *     Idempotent. Re-sending this event's current `cover_url` — the value you get back
-         *     when you read it — is a no-op, so read-modify-write is safe. Any *other* image
-         *     already hosted by us is rejected with `400 validation_failed`: `cover_url` is for
-         *     images you host, and silently ignoring it would leave you thinking the cover
-         *     changed when it hadn't.
-         *
-         *     Replacing a cover that was set through this endpoint discards the old image.
-         *     A cover the organizer uploaded in the app is only detached, never deleted.
-         */
-        put: operations['setEventCover']
-        post?: never
-        /**
-         * Remove the event cover
-         * @description Clears the cover. **Requires a key with the `read_write` scope.** An image
-         *     set through this endpoint is discarded; one the organizer uploaded in the
-         *     app is only detached from the event, never deleted.
-         */
-        delete: operations['clearEventCover']
-        options?: never
-        head?: never
-        patch?: never
-        trace?: never
-    }
-    '/cover-presets': {
-        parameters: {
-            query?: never
-            header?: never
-            path?: never
-            cookie?: never
-        }
-        /**
-         * List the bundled cover images
-         * @description The stock cover library. Use a `key` from `items` or from any entry in
-         *     `groups` as `preset_key` when setting a cover, for an event with no
-         *     artwork of its own.
-         */
-        get: operations['listCoverPresets']
-        put?: never
-        post?: never
-        delete?: never
-        options?: never
-        head?: never
-        patch?: never
-        trace?: never
-    }
-    '/events/{slug}/check-in': {
-        parameters: {
-            query?: never
-            header?: never
-            path?: never
-            cookie?: never
-        }
-        get?: never
-        put?: never
-        /**
-         * Check a guest in
-         * @description Marks a registration (and its admission) as checked in. **Requires
-         *     a key with the `read_write` scope** — a `read` key returns
-         *     `403 api_scope_forbidden`. Send the scanned string as-is: a
-         *     registration token, a per-admission ticket token, or the
-         *     `https://cloomba.com/t/<key>` URL a ticket QR may carry — the
-         *     server reads the key out of any of them. A string that is none
-         *     of these answers `400 validation_failed`.
-         *
-         *     Only a confirmed registration can be checked in; one that is
-         *     pending, waitlisted, cancelled or refunded answers
-         *     `409 rsvp_not_checkinable`.
-         */
-        post: operations['checkIn']
-        delete?: never
-        options?: never
-        head?: never
-        patch?: never
-        trace?: never
-    }
-    '/events/{slug}/uncheck-in': {
-        parameters: {
-            query?: never
-            header?: never
-            path?: never
-            cookie?: never
-        }
-        get?: never
-        put?: never
-        /**
-         * Undo a check-in
-         * @description Undoes the check-in of the one scanned admission — for a mis-scan at
-         *     the door. **Requires a key with the `read_write` scope.** Takes the
-         *     same `qr_token` as check-in and answers the same shape. Sending a
-         *     token that is not checked in changes nothing and answers its
-         *     current state.
-         */
-        post: operations['uncheckIn']
-        delete?: never
-        options?: never
-        head?: never
-        patch?: never
-        trace?: never
-    }
-    '/events/{slug}/attendees/{qr_token}/approve': {
-        parameters: {
-            query?: never
-            header?: never
-            path?: never
-            cookie?: never
-        }
-        get?: never
-        put?: never
-        /**
-         * Approve a join request
-         * @description Says yes to a registration waiting for approval (`pending_approval`),
-         *     as the organizer's Approve does in the app. **Requires a key with the
-         *     `read_write` scope.**
-         *
-         *     A free request is confirmed and gets its tickets, or goes to the
-         *     waitlist when the event or its tier is full. A request to pay by card
-         *     holds the seat and asks the guest to pay within `pay_within_hours`; its
-         *     status becomes `pending_payment` with `pay_by_at` set, and nothing is
-         *     charged until the guest pays. A rejected request can be approved after
-         *     all. The guest gets the same email and notification as from the app, and
-         *     webhooks receive `rsvp.updated`.
-         *
-         *     `qr_token` takes what the lookup takes, URL-encoded.
-         */
-        post: operations['approveAttendee']
-        delete?: never
-        options?: never
-        head?: never
-        patch?: never
-        trace?: never
-    }
-    '/events/{slug}/attendees/{qr_token}/reject': {
-        parameters: {
-            query?: never
-            header?: never
-            path?: never
-            cookie?: never
-        }
-        get?: never
-        put?: never
-        /**
-         * Reject a join request
-         * @description Says no to a registration waiting for approval (`pending_approval`), as
-         *     the organizer's Reject does in the app; its status becomes `rejected`.
-         *     **Requires a key with the `read_write` scope.** The guest gets the same
-         *     email and notification as from the app, and webhooks receive
-         *     `rsvp.updated`. Takes no body.
-         */
-        post: operations['rejectAttendee']
         delete?: never
         options?: never
         head?: never
@@ -592,11 +499,11 @@ export interface paths {
             cookie?: never
         }
         /**
-         * Get the key's calendar
-         * @description The key's calendar as a visitor sees its page: name, description, logo,
-         *     banner, links, and the membership tiers it offers (hidden tiers left out).
-         *     Read with any key, `read_public` included. A personal calendar has no
-         *     page and answers `404 calendar_not_found`.
+         * Get the community
+         * @description The key's community as its page in the app shows it: name, description,
+         *     images, links, membership tiers and open calls for papers. A `read` or
+         *     `read_write` key reads it as its owner does, with the counts of what
+         *     waits for a decision; a `read_public` key as a signed-out visitor.
          */
         get: operations['getCalendar']
         put?: never
@@ -615,16 +522,10 @@ export interface paths {
             cookie?: never
         }
         /**
-         * List the events the calendar's page lists
-         * @description What a visitor sees listed on the key's calendar page: its own public,
-         *     published events and the ones from other calendars it approved, newest
-         *     start date first, in the visitor's view whatever the key's scope (see
-         *     Scopes). `calendar` on each event names the calendar it belongs to.
-         *     `GET /events` stays the calendar's own events, drafts and private ones
-         *     included for a full key.
-         *
-         *     `since` also counts the calendar's approval, so an event approved onto
-         *     the page after its last edit comes through.
+         * List the community page's events
+         * @description The events the community's page lists: its own published events and the
+         *     ones from other calendars it approved, the coming ones soonest first,
+         *     listings that only link to another site included.
          */
         get: operations['listCalendarEvents']
         put?: never
@@ -635,7 +536,7 @@ export interface paths {
         patch?: never
         trace?: never
     }
-    '/memberships': {
+    '/people': {
         parameters: {
             query?: never
             header?: never
@@ -643,12 +544,20 @@ export interface paths {
             cookie?: never
         }
         /**
-         * List the calendar's memberships
-         * @description Every membership of the key's calendar, oldest first — ended ones too
-         *     (`declined`, `removed`, `expired`), so a `since` poll sees a member
-         *     leave. A `read_public` key answers `403 api_scope_forbidden`.
+         * List the community's people
+         * @description The people of the key's calendar as its **People** page lists them, each
+         *     once: followers, guests of its events, uploaded contacts and members,
+         *     with how each is there in `sources`, their tags and their `membership`.
+         *     Newest first unless `order` is set. `counts` gives the totals behind
+         *     every filter, whatever the page.
+         *
+         *     With `since`, the answer is the people whose membership changed after
+         *     that moment, with the membership they have now or the one that ended,
+         *     and carries `timestamp` for the next call. A person whose membership
+         *     ended and who is on the list no other way still comes, with no
+         *     `sources`.
          */
-        get: operations['listMemberships']
+        get: operations['listPeople']
         put?: never
         post?: never
         delete?: never
@@ -657,7 +566,7 @@ export interface paths {
         patch?: never
         trace?: never
     }
-    '/memberships/{hash}': {
+    '/people/{username}': {
         parameters: {
             query?: never
             header?: never
@@ -665,12 +574,30 @@ export interface paths {
             cookie?: never
         }
         /**
-         * Get one membership
-         * @description One membership of the key's calendar by its `hash` — the value
-         *     `membership.*` webhooks carry as `membership_hash`. Same key
-         *     requirement as the list.
+         * Get one person by username
+         * @description A person with a Cloomba account, by their username: their row of the list, and for a member the membership in full, with its answers and payments.
          */
-        get: operations['getMembership']
+        get: operations['getPerson']
+        put?: never
+        post?: never
+        delete?: never
+        options?: never
+        head?: never
+        patch?: never
+        trace?: never
+    }
+    '/people/contacts/{contact_id}': {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        /**
+         * Get one person by contact id
+         * @description A person with no Cloomba account, by the `contact_id` their row of the list carries.
+         */
+        get: operations['getPersonByContact']
         put?: never
         post?: never
         delete?: never
@@ -694,7 +621,7 @@ export interface webhooks {
          * An event was published
          * @description A draft became published — when it was created or on a later save — or a
          *     published event moved into this calendar from another one. `data.event` is
-         *     the event as `GET /events/{slug}` returns it.
+         *     the event in the webhook's own shape (`WebhookEventDetail`).
          */
         post: operations['eventPublished']
         delete?: never
@@ -715,8 +642,8 @@ export interface webhooks {
         /**
          * An event was changed
          * @description Any other saved change to an event — its details, its cover, or a draft
-         *     being edited. `data.event` is the event as `GET /events/{slug}` returns
-         *     it.
+         *     being edited. `data.event` is the event in the webhook's own shape
+         *     (`WebhookEventDetail`).
          */
         post: operations['eventUpdated']
         delete?: never
@@ -854,7 +781,7 @@ export interface webhooks {
         /**
          * A guest arrived
          * @description The party's first ticket was checked in — at the door in the app, or
-         *     with `POST /events/{slug}/check-in`. Later tickets of the same
+         *     with `POST /events/{slug}/rsvps/{qr_token}/check-in`. Later tickets of the same
          *     registration arrive as `rsvp.updated`.
          */
         post: operations['rsvpCheckedIn']
@@ -988,8 +915,969 @@ export interface components {
          * @enum {string}
          */
         TicketPriceKind: 'fixed' | 'request' | 'variable'
+        /** @description Venue fields to write. Every key is optional and only the ones you send are changed; send `"location": null` to clear the venue entirely. Mirrors the `Location` read shape, so you can read an event, edit a field and write it straight back. */
+        LocationWrite: {
+            name?: string | null
+            address?: string | null
+            city?: string | null
+            district?: string | null
+            /** @description ISO 3166-1 alpha-2. Overridden by the country of the city derived from `lat`/`lng` when those are supplied. */
+            country?: string | null
+            /** Format: double */
+            lat?: number | null
+            /** Format: double */
+            lng?: number | null
+        }
+        /** @description The fields of an event, as the app's event form sends them; the ones listed here are the documented set. A field the app does not know is ignored. The event always belongs to the key's calendar. */
+        EventWrite: {
+            title?: string
+            /** @description Markdown, the same encoding the app renders. */
+            description?: string | null
+            /** Format: date-time */
+            starts_at?: string
+            /**
+             * Format: date-time
+             * @description Must be after `starts_at`.
+             */
+            ends_at?: string
+            /**
+             * @description IANA timezone. Validated — an unknown zone is rejected. Attendees see wall-clock time in this zone.
+             * @example Europe/Warsaw
+             */
+            timezone?: string
+            location?: components['schemas']['LocationWrite']
+            /** Format: uri */
+            online_url?: string | null
+            format?: components['schemas']['EventFormat']
+            visibility?: components['schemas']['EventVisibility']
+            /** @description Positive integer, or `null` for uncapped. */
+            capacity?: number | null
+            /** @description Guests may bring un-named companions on free tickets, each counted against `capacity`. */
+            allow_plus_ones?: boolean
+            /** @description The most companions one guest may bring when `allow_plus_ones` is on. */
+            max_plus_ones_per_rsvp?: number
+            /** @description `draft` or `published` only. **Defaults to `draft`** — omit it and the event is created but not publicly visible. Send `published` to make it live immediately. To cancel an event, use `POST /events/{slug}/cancel`. */
+            status?: components['schemas']['EventStatus']
+            /**
+             * @description Your own id for this event — whatever your system calls it. Optional,
+             *     at most 200 characters, and unique among the calendar's events (two
+             *     calendars may both use `42`).
+             *
+             *     On `POST` it makes the call repeatable: if an event of the key's
+             *     calendar already carries this id, that event is updated and you get
+             *     `200` instead of a second event and `201`.
+             *
+             *     On `PATCH` it just sets the id. If a **different** event of the
+             *     calendar already holds it, the request fails with `409 external_id_taken`.
+             *
+             *     Send `null` to detach the id from an event.
+             * @example yolk-1042
+             */
+            external_id?: string | null
+        }
+        /** @description `EventWrite` with the four fields every event needs. `slug` is not accepted here — the URL is derived from the title; rename it afterwards with `PATCH`. */
+        EventCreate: WithRequired<components['schemas']['EventWrite'], 'title' | 'starts_at' | 'ends_at' | 'timezone'>
+        /** @description `EventWrite` plus the event URL. Every field is optional. */
+        EventUpdate: components['schemas']['EventWrite'] & {
+            /** @description A new URL for the event. Slugified on write; a value already in use returns `409 slug_taken`. Old links stop working. */
+            slug?: string
+        }
+        /** @description Exactly one of `cover_url` or `preset_key`. */
+        CoverWrite: {
+            /**
+             * Format: uri
+             * @description A publicly reachable image URL that you host. Fetched once and mirrored into our storage; letterboxed to a square. Max 15 MB. Passing this event's current `cover_url` back is a no-op; passing any other cloomba-hosted URL is rejected.
+             */
+            cover_url?: string
+            /** @description A `key` from `GET /cover-presets`. */
+            preset_key?: string
+        }
+        CoverPreset: {
+            key: string
+            /** Format: uri */
+            url: string
+            alt: string | null
+            width: number
+            height: number
+            palette: {
+                [key: string]: unknown
+            } | null
+        }
+        CoverPresetList: {
+            /** @description The general covers, suited to any event. */
+            items: components['schemas']['CoverPreset'][]
+            /** @description Covers for a particular occasion, one entry per theme. */
+            groups: components['schemas']['CoverPresetGroup'][]
+        }
+        CoverPresetGroup: {
+            /** @description Stable identifier, such as `celebration`. */
+            key: string
+            /** @description The theme's English name. */
+            name: string
+            items: components['schemas']['CoverPreset'][]
+        }
+        /**
+         * @description The fields a credit write takes. On create, `kind` is required, and `name` or
+         *     `username`; on update, every field is optional.
+         */
+        CreditWrite: {
+            kind?: components['schemas']['FeaturedKind']
+            name?: string | null
+            /** @description A person's Cloomba username, to link the credit to their account: it then shows their name and avatar, and they are told they were listed. People only, never an organization. */
+            username?: string
+            /** @description A short role or title line. */
+            headline?: string | null
+            bio?: string | null
+            /** Format: uri */
+            link?: string | null
+            /** @description For `kind = sponsor`. */
+            tier?: components['schemas']['SponsorTier']
+            /** @description Display order within the kind. */
+            position?: number
+            /**
+             * Format: uri
+             * @description A photo or logo to copy to Cloomba, or `null` to remove it.
+             */
+            image_url?: string | null
+        }
+        /**
+         * @description The fields a session write takes. On create, `title`, `starts_at` and `ends_at`
+         *     are required; on update, every field is optional.
+         */
+        SessionWrite: {
+            title?: string
+            description?: string | null
+            /** Format: date-time */
+            starts_at?: string
+            /** Format: date-time */
+            ends_at?: string
+            /** @description Room */
+            location?: string | null
+            /** @description Tie-breaker for sessions starting at the same time. */
+            position?: number
+            /** @description Credit `hash` values of people on this event, in display order. */
+            speakers?: string[]
+        }
+        Deleted: {
+            /** @constant */
+            deleted: true
+        }
+        /** @description Where a listing-only event lives. */
+        ExternalListing: {
+            /**
+             * Format: uri
+             * @description The event's page on the other site.
+             */
+            url: string
+            /**
+             * @description The host of `url`, lower-cased and without `www.`.
+             * @example example.org
+             */
+            host_name: string
+            /** @description Who runs the event */
+            organizer_name: string | null
+            /** @description The event has no meaningful start time — show the date only. */
+            all_day: boolean
+        }
+        /** @description Error body. Branch on `code`, never on `message`. */
+        Error: {
+            /** @enum {string} */
+            code:
+                | 'api_key_invalid'
+                | 'api_key_revoked'
+                | 'api_scope_forbidden'
+                | 'api_pro_required'
+                | 'event_not_found'
+                | 'rsvp_not_found'
+                | 'calendar_not_found'
+                | 'membership_not_found'
+                | 'validation_failed'
+                | 'rate_limited'
+                | 'slug_taken'
+                | 'external_id_taken'
+                | 'event_cancelled'
+                | 'event_ended'
+                | 'event_is_external'
+                | 'rsvp_not_checkinable'
+                | 'cover_fetch_failed'
+            /** @description Human-readable */
+            message: string
+            /** @description Optional structured context (e.g. `errors` for validation errors). */
+            details?: Record<string, never>
+        }
+        /** @description An image Cloomba hosts. */
+        Image: {
+            /** Format: uri */
+            url: string
+            width: number | null
+            height: number | null
+        }
+        /** @description A person with a Cloomba account. Their profile is `https://cloomba.com/u/<username>`. */
+        PersonRef: {
+            username: string
+            display_name: string | null
+            avatar: components['schemas']['Image'] | null
+        }
+        /** @description Where the event happens. A card in a list carries `name`, `city`, `district` and `country`; the event itself also `address`, `lat` and `lng`. On an event whose organizer hides the exact location, a reader who is not its guest gets `name` and `address` null and approximate coordinates; a card never names the venue of such an event. */
+        EventPlace: {
+            /** @description The venue name. */
+            name: string | null
+            /** @description Street and number. */
+            address?: string | null
+            city: string | null
+            /** @description A district within the city. */
+            district: string | null
+            /** @description ISO 3166-1 alpha-2. */
+            country: string | null
+            lat?: number | null
+            lng?: number | null
+        }
+        /** @description An event as a list shows it. */
+        EventCard: {
+            /** @description The event page is `https://cloomba.com/e/<slug>`. */
+            slug: string
+            /** @description A stable id that survives a slug change. */
+            hash: string
+            title: string
+            /** @description Markdown. */
+            description: string | null
+            /** @description ISO 639-1 codes. */
+            languages: string[]
+            /** @description Topical tags Cloomba assigned. */
+            categories: string[]
+            /** @description The cover image, shaped like a `MediaItem`, or null. */
+            cover: components['schemas']['MediaItem'] | null
+            /** Format: date-time */
+            starts_at: string
+            /** Format: date-time */
+            ends_at: string
+            /**
+             * Format: date-time
+             * @description On a recurring series, when its next session starts; `starts_at` is the first one.
+             */
+            next_session_at: string | null
+            /** @description IANA time zone the times are shown in. */
+            timezone: string
+            location: components['schemas']['EventPlace']
+            format: components['schemas']['EventFormat']
+            visibility: components['schemas']['EventVisibility']
+            status: components['schemas']['EventStatus']
+            /** @description How many guests can join; null for no limit. */
+            capacity: number | null
+            use_default_colors: boolean
+            /** @description Set on a listing that only links to another site; null on an ordinary event. */
+            external: components['schemas']['ExternalListing'] | null
+            organizer: {
+                username: string
+                display_name: string | null
+            }
+            /** @description The community the event belongs to; null on a personal calendar. */
+            calendar: {
+                slug: string
+                name: string
+                logo: components['schemas']['Image'] | null
+            } | null
+            is_free: boolean
+            /** @description The cheapest ticket */
+            min_price_cents: number | null
+            /** @description ISO 4217. */
+            currency: string | null
+            attendee_count: number
+            /** @description A few of the guests, for the row of faces on a card. */
+            attendee_preview: {
+                initials: string
+            }[]
+            /** @description The people shown as hosting the event. */
+            hosts: {
+                initials: string
+                username: string | null
+                name: string | null
+                /** Format: uri */
+                avatar_url: string | null
+            }[]
+            /** @description On the community page's list. */
+            has_open_cfp?: boolean
+            /** @description Your own id for the event, on `GET /events`. */
+            external_id?: string | null
+            /**
+             * Format: date-time
+             * @description On `GET /events`.
+             */
+            updated_at?: string
+            /** Format: date-time */
+            created_at: string
+        }
+        EventList: {
+            items: components['schemas']['EventCard'][]
+            total: number
+            limit: number
+            offset: number
+            /**
+             * Format: date-time
+             * @description Only with `since`. Send it back as the next `since`.
+             */
+            timestamp?: string
+        }
+        CommunityEventList: {
+            items: components['schemas']['EventCard'][]
+            total: number
+            limit: number
+            offset: number
+        }
+        /** @description One event, as its page shows it. The settings, `external_id`, `staff` and the per-status numbers of `tab_counts` are for a `read` or `read_write` key on the calendar's own event. */
+        Event: {
+            /** @description The event page is `https://cloomba.com/e/<slug>`. */
+            slug: string
+            /** @description A stable id that survives a slug change. */
+            hash: string
+            ics_uid: string
+            ics_sequence: number
+            /**
+             * Format: uri
+             * @description The event as a calendar file.
+             */
+            ics_url: string
+            title: string
+            /** @description Markdown. */
+            description: string | null
+            languages: string[]
+            categories: string[]
+            cover: components['schemas']['MediaItem'] | null
+            /** @description The image a shared link shows, or null. */
+            share_image: components['schemas']['Image'] | null
+            /** @description The city the event is listed under, or null. */
+            city: {
+                slug: string
+                name: string
+                local_names: {
+                    [key: string]: string
+                }
+                country_code: string
+                region: string | null
+            } | null
+            /** @description The community the event belongs to; null on a personal calendar. */
+            calendar: {
+                slug: string
+                name: string
+                description: string | null
+                logo: components['schemas']['Image'] | null
+                contact_email?: string | null
+            } | null
+            /** Format: date-time */
+            starts_at: string
+            /** Format: date-time */
+            ends_at: string
+            /** Format: date-time */
+            next_session_at: string | null
+            timezone: string
+            location: components['schemas']['EventPlace']
+            /** @description How to find the place. */
+            directions: string | null
+            /** @description False when `location` is the approximate one. */
+            exact_location: boolean
+            hide_exact_location: boolean
+            format: components['schemas']['EventFormat']
+            /** @description The join link */
+            online_url: string | null
+            has_online_url: boolean
+            visibility: components['schemas']['EventVisibility']
+            /**
+             * Format: uri
+             * @description The event's cloo.mba link.
+             */
+            short_url: string | null
+            status: components['schemas']['EventStatus']
+            capacity: number | null
+            is_full: boolean
+            allow_plus_ones: boolean
+            max_plus_ones_per_rsvp: number
+            use_default_colors: boolean
+            import_source_url: string | null
+            import_source_name: string | null
+            /** @description Tickets are sold on another site */
+            external_ticket_url: string | null
+            external: components['schemas']['ExternalListing'] | null
+            payment_url: string | null
+            payment_instructions: string | null
+            /** @description `stripe` (card), or `external` when the organizer collects the money. */
+            payment_method: string
+            issue_tickets_before_payment: boolean
+            paid_event_text: string | null
+            /** @description The organizer's switches for the event. */
+            organizer_settings: {
+                [key: string]: boolean
+            }
+            organizer: components['schemas']['PersonRef'] & {
+                /** @enum {string} */
+                kind: 'person' | 'organization'
+            }
+            /** @description The people who run the event. */
+            staff: (components['schemas']['PersonRef'] & {
+                role: string
+                /** @description `community` or `event`. */
+                role_from: string
+                hidden: boolean
+            })[]
+            media_upload_consent_required: boolean
+            /** @description Names of the people credited. */
+            performers: string[]
+            sponsors: {
+                name: string | null
+                link: string | null
+                tier: components['schemas']['SponsorTier']
+            }[]
+            /** @description Your own id for the event. */
+            external_id?: string | null
+            /** @description Other communities whose pages list the event. */
+            other_calendars?: Record<string, never>[]
+            has_coupons?: boolean
+            clone_admin_count?: number
+            ticket_types: components['schemas']['TicketType'][]
+            registration_questions: components['schemas']['RegistrationQuestion'][]
+            /** @description The numbers on the event page's tabs. `going` is the people coming, as the page shows it to this reader (0 while the event shows no count yet). The per-status numbers are 0 for a reader who is not on the event's staff. */
+            tab_counts: {
+                going: number
+                speakers: number
+                organizers: number
+                partners: number
+                sponsors: number
+                agenda: number
+                materials: number
+                pending_approval: number
+                pending_payment: number
+                waitlist: number
+                rejected: number
+                confirmed: number
+                checked_in: number
+                all: number
+                guests: number
+                media: number
+            }
+            /** @description The event's open call for papers, or null. Its page is `https://cloomba.com/c/<calendar.slug>/cfp/<ref>`. */
+            open_cfp: {
+                ref: string
+                title: string
+                description: string | null
+                /** Format: date-time */
+                closes_at: string | null
+            } | null
+            /** @description A few of the guests, for the row of faces. */
+            attendee_preview: {
+                initials: string
+            }[]
+            /** @description The rule of a recurring series, or null. */
+            recurrence: Record<string, never> | null
+            lesson_price_cents: number | null
+            /** Format: date-time */
+            created_at: string
+            /** Format: date-time */
+            updated_at: string
+        }
+        /** @description A question on the event's registration form. */
+        RegistrationQuestion: {
+            kind: components['schemas']['QuestionKind']
+            label: string
+            description: string | null
+            required: boolean
+            enabled: boolean
+            options: string[] | null
+            config: Record<string, never> | null
+            profile_url_prefix: string | null
+            position: number
+        }
+        TicketType: {
+            /** @description The handle a guest row cites in `ticket_type.hash`. */
+            hash: string
+            name: string
+            description: string | null
+            price_cents: number
+            price_kind: components['schemas']['TicketPriceKind']
+            price_on_request: boolean
+            currency: string | null
+            /** @description Seats of this type; null for no limit. */
+            quantity: number | null
+            /** @description Seats left; null for no limit. */
+            spots_left: number | null
+            sold_out: boolean
+            near_capacity: boolean
+            /** Format: date-time */
+            sales_starts_at: string | null
+            /** Format: date-time */
+            sales_ends_at: string | null
+            visibility: components['schemas']['TicketTypeVisibility']
+            position: number
+            members_only: boolean
+            /** @description The membership tiers the ticket type is reserved for. */
+            tier_gates?: Record<string, never>[]
+        }
+        TicketTypeList: {
+            items: components['schemas']['TicketType'][]
+        }
+        /** @description One admission of a registration. A party of three holds three. */
+        GuestTicket: {
+            /** @description What checks this admission in. The first ticket's equals the registration's `qr_token`. */
+            token: string
+            /** Format: date-time */
+            checked_in_at: string | null
+            /**
+             * Format: uri
+             * @description The ticket's own page.
+             */
+            share_url: string
+            share_key: string
+            /** @description The text the ticket's QR code holds. */
+            qr_payload: string
+            /** @description True for a ticket the organizer issued by hand. */
+            issued: boolean
+        }
+        GuestAnswer: {
+            question_label: string
+            question_kind: components['schemas']['QuestionKind']
+            /** @description The answer as stored. A choice of several options is a JSON array in a string. */
+            value: string | null
+        }
+        /** @description A registration as a write answers it. `tickets` and `checked_in_by` come with a check-in and its undo, not with an approval or a rejection. */
+        GuestAfterWrite: {
+            /** @description The registration's token. */
+            qr_token: string
+            status: components['schemas']['RsvpStatus']
+            /** @description Companions the guest brings beyond themselves. */
+            plus_ones: number
+            /** Format: date-time */
+            created_at: string
+            ticket_type: {
+                hash: string
+                name: string
+                description: string | null
+                price_cents: number
+                price_kind: components['schemas']['TicketPriceKind']
+                price_on_request: boolean
+                currency: string | null
+                quantity: number | null
+                /** Format: date-time */
+                sales_starts_at: string | null
+                /** Format: date-time */
+                sales_ends_at: string | null
+                visibility: components['schemas']['TicketTypeVisibility']
+                position: number
+            }
+            currency: string | null
+            /** @description What the guest still owes the organizer; 0 when nothing. */
+            owes_cents: number
+            /** Format: date-time */
+            paid_at: string | null
+            has_card_payment: boolean
+            /**
+             * Format: date-time
+             * @description The earliest check-in of the party.
+             */
+            checked_in_at: string | null
+            tickets?: components['schemas']['GuestTicket'][]
+            /** @description Who checked the party in, or null. */
+            checked_in_by?: {
+                username: string
+                display_name: string | null
+            } | null
+            price_cents_paid: number
+            discount_cents: number
+            /** Format: uri */
+            receipt_url: string | null
+            /** @description Money the organizer recorded receiving by hand. */
+            amount_received_cents: number | null
+            refunded_cents: number | null
+            /** Format: date-time */
+            refunded_at: string | null
+            /**
+             * Format: date-time
+             * @description On an approved card-paid request: pay by then.
+             */
+            pay_by_at: string | null
+            note: string | null
+            phone: string | null
+            email: string | null
+            /** @description The official name */
+            first_name: string | null
+            last_name: string | null
+        }
+        CheckedInGuest: components['schemas']['GuestAfterWrite'] & {
+            /** @description True when this admission was checked in before the call. */
+            already_checked_in: boolean
+        }
+        /** @description One registration as a row of the guest list. */
+        Guest: components['schemas']['GuestAfterWrite'] & {
+            ticket_count: number
+            checked_in_tickets: number
+            attendee: {
+                username: string
+                display_name: string | null
+                avatar: components['schemas']['Image'] | null
+                /** @description The account was deleted; the row stays. */
+                is_deleted: boolean
+            }
+            answers: components['schemas']['GuestAnswer'][]
+        }
+        GuestList: {
+            items: components['schemas']['Guest'][]
+            /** @description On a recurring series, the people who booked single sessions without a pass. */
+            drop_ins: Record<string, never>[]
+            /** @description Registrations. */
+            total: number
+            /** @description People: each registration with its companions. */
+            people_total: number
+            checked_in_count: number
+            /** @description On an event whose organizer collects the money, what was received and what is still owed. */
+            payment_totals?: {
+                collected_cents?: number
+                outstanding_cents?: number
+                currency?: string | null
+            }
+            /** @description How the event's check-in screens scan. */
+            checkin_mode: string
+            checkin_lock: boolean
+            limit: number
+            offset: number
+            /**
+             * Format: date-time
+             * @description Only with `since`. Send it back as the next `since`.
+             */
+            timestamp?: string
+        }
+        CreditFile: {
+            kind: components['schemas']['FeaturedFileKind']
+            /** Format: uri */
+            url: string
+            mime_type: string
+            /** @description Bytes. */
+            size: number
+            title: string | null
+            position: number
+            /** Format: date-time */
+            created_at: string
+        }
+        /** @description A person or an organization credited on the event. */
+        Credit: {
+            hash: string
+            kind: components['schemas']['FeaturedKind']
+            /** @description The credit's own name. Null when it is linked to an account and has none; read `user.display_name` then. */
+            name: string | null
+            bio: string | null
+            headline: string | null
+            link: string | null
+            /** @description The platform the link points to */
+            link_platform: string | null
+            /** Format: uri */
+            link_icon_url: string | null
+            /**
+             * Format: uri
+             * @description The credit's own photo or logo. Null when it has none; a linked account's avatar is `user.avatar`.
+             */
+            image_url: string | null
+            tier: components['schemas']['SponsorTier']
+            position: number
+            /** @description The Cloomba account the credit is linked to, or null. */
+            user: components['schemas']['PersonRef'] | null
+            files: components['schemas']['CreditFile'][]
+            file_count: number
+            /** @description True when there are files this reader does not get. */
+            files_locked: boolean
+            /** Format: date-time */
+            created_at: string
+        }
+        CreditList: {
+            items: components['schemas']['Credit'][]
+        }
+        SessionSpeaker: {
+            /** @description The credit's `hash`. */
+            hash: string
+            kind: components['schemas']['FeaturedKind']
+            name: string | null
+            headline: string | null
+            /** Format: uri */
+            image_url: string | null
+            user: components['schemas']['PersonRef'] | null
+        }
+        Session: {
+            hash: string
+            title: string
+            description: string | null
+            /** Format: date-time */
+            starts_at: string
+            /** Format: date-time */
+            ends_at: string
+            /** @description A room */
+            location: string | null
+            position: number
+            speakers: components['schemas']['SessionSpeaker'][]
+            /** Format: date-time */
+            created_at: string
+        }
+        SessionList: {
+            items: components['schemas']['Session'][]
+        }
+        MediaItem: {
+            ref: string
+            kind: components['schemas']['MediaKind']
+            /** Format: uri */
+            url: string
+            /**
+             * Format: uri
+             * @description A still of a video.
+             */
+            poster_url: string | null
+            mime_type: string
+            /** @description Bytes. */
+            size: number
+            width: number | null
+            height: number | null
+            /** @description Seconds */
+            duration: number | null
+            caption: string | null
+            /** Format: date-time */
+            taken_at: string | null
+            /** @description Colors taken from the image, or null. */
+            palette: Record<string, never> | null
+            uploader: {
+                username: string
+                display_name: string | null
+            } | null
+            reaction_count: number
+            top_emoji: string | null
+            comment_count: number
+            /** Format: date-time */
+            created_at: string
+        }
+        MediaList: {
+            items: components['schemas']['MediaItem'][]
+            total: number
+            limit: number
+            offset: number
+        }
+        Materials: {
+            /** @description How many files the event has. */
+            count: number
+            /** @description True when this reader does not get the files. */
+            locked: boolean
+            groups: {
+                /** @description The credit the files belong to; null for the event's own. */
+                owner: {
+                    hash: string
+                    kind: components['schemas']['FeaturedKind']
+                    name: string
+                    username: string | null
+                } | null
+                files: components['schemas']['CreditFile'][]
+            }[]
+            /** @description The people a file can be attached to, for a key that reads as the owner; null otherwise. */
+            candidates:
+                | {
+                      hash: string
+                      kind: components['schemas']['FeaturedKind']
+                      name: string
+                      username: string | null
+                  }[]
+                | null
+        }
+        Update: {
+            /** @description The update's page is `https://cloomba.com/update/<hash>`. */
+            hash: string
+            /** @description Markdown. */
+            body: string
+            audience: {
+                /**
+                 * @description `public`: everyone who can open the event. `attendees`: the guests it was sent to.
+                 * @enum {string}
+                 */
+                visibility: 'public' | 'attendees'
+                /** @description The groups of guests it was sent to. */
+                segments: ('confirmed' | 'waitlist' | 'pending' | 'invited')[]
+            }
+            author: components['schemas']['PersonRef'] | null
+            /** Format: date-time */
+            created_at: string
+            /** Format: date-time */
+            updated_at: string
+        }
+        UpdateList: {
+            items: components['schemas']['Update'][]
+        }
+        MembershipTier: {
+            hash: string
+            name: string
+            description: string | null
+            price_cents: number
+            currency: string | null
+            /** @description `once`, or how often it renews. */
+            period: string
+            requires_approval: boolean
+            max_members: number | null
+            spots_left: number | null
+            full: boolean
+            is_hidden: boolean
+            /** @description The community's built-in free membership. */
+            is_default: boolean
+            position: number
+            color: number
+        }
+        /** @description The key's community. `contact_email`, `contact_email_pending`, the two verification dates, `paid_event_text` and the `pending_*` and `source_*` counts are for a `read` or `read_write` key. */
+        Community: {
+            /** @description The community page is `https://cloomba.com/c/<slug>`. */
+            slug: string
+            name: string
+            /** @enum {string} */
+            kind: 'team' | 'personal'
+            description: string | null
+            visibility: string
+            logo: components['schemas']['Image'] | null
+            banner: components['schemas']['Image'] | null
+            share_image: components['schemas']['Image'] | null
+            featured_rank: number | null
+            allow_submissions: boolean
+            require_approval: boolean
+            paid_event_text?: string | null
+            /** Format: date-time */
+            verified_at?: string | null
+            /** Format: date-time */
+            verification_requested_at?: string | null
+            contact_email?: string | null
+            contact_email_pending?: string | null
+            is_writable: boolean
+            links: Record<string, never>[]
+            /** @description The city the community is based in, or null. */
+            location: Record<string, never> | null
+            /** @description The people the community's page features. */
+            featured: Record<string, never>[]
+            /** @description What guests said about its events, or null. */
+            ratings: Record<string, never> | null
+            featured_feedback: Record<string, never>[]
+            member_count: number | null
+            has_newsletters: boolean
+            has_pages: boolean
+            tiers: components['schemas']['MembershipTier'][]
+            event_count: number
+            pending_submission_count?: number
+            pending_membership_count?: number
+            open_cfps: Record<string, never>[]
+            pending_cfp_proposal_count?: number
+            source_count?: number
+            pending_source_item_count?: number
+            /** Format: date-time */
+            created_at: string
+        }
+        PersonTag: {
+            ref?: string
+            name?: string
+            color?: number | string | null
+        }
+        /** @description A person's membership as their row of the list carries it. */
+        PersonMembership: {
+            /** @description `pending`, `pending_payment`, `active`, `past_due`, `expired`, `declined` or `removed`. */
+            status: string
+            tier: {
+                hash: string
+                name: string
+                is_default: boolean
+            }
+            /** Format: date-time */
+            valid_until: string | null
+        }
+        /** @description One of the community's people. */
+        Person: {
+            /** @description Null for a person with no Cloomba account. */
+            username: string | null
+            /** @description The handle of an uploaded contact. */
+            contact_id: number | null
+            display_name: string | null
+            avatar: components['schemas']['Image'] | null
+            /** @description The address the community holds for them. Null for a follower who gave it none. */
+            email: string | null
+            /** @description Whether the community's next newsletter reaches them. */
+            reachable: boolean
+            /** @description How they are among the community's people. */
+            sources: ('follower' | 'attendee' | 'contact' | 'member' | 'applicant')[]
+            /**
+             * Format: date-time
+             * @description When they first were.
+             */
+            since: string
+            /** @description They unsubscribed */
+            suppressed: boolean
+            /** @enum {string|null} */
+            unsubscribed_by: 'self' | 'organizer' | null
+            banned: boolean
+            /** @description Their role in running the community */
+            staff: string | null
+            tags: components['schemas']['PersonTag'][]
+            membership: components['schemas']['PersonMembership'] | null
+        }
+        PersonList: {
+            items: components['schemas']['Person'][]
+            total: number
+            limit: number
+            offset: number
+            /** @description The totals behind each filter, over all the people. */
+            counts: {
+                total: number
+                reachable: number
+                unsubscribed: number
+                banned: number
+                followers: number
+                attendees: number
+                contacts: number
+                members: number
+                pending: number
+                /** @description By tag `ref`. */
+                tags: {
+                    [key: string]: number
+                }
+                /** @description By tier `hash`. */
+                tiers: {
+                    [key: string]: number
+                }
+            }
+            /**
+             * Format: date-time
+             * @description Only with `since`. Send it back as the next `since`.
+             */
+            timestamp?: string
+        }
+        /** @description A person's row; for a member, `membership` is the membership in full. */
+        PersonDetail: components['schemas']['Person'] & {
+            membership:
+                | null
+                | (components['schemas']['PersonMembership'] & {
+                      username?: string | null
+                      contact_id?: number | null
+                      display_name?: string | null
+                      avatar?: components['schemas']['Image'] | null
+                      email?: string | null
+                      /** @description A subscription renews it. */
+                      recurring?: boolean
+                      /** Format: date-time */
+                      cancel_at?: string | null
+                      /** @description Their answers to the community's membership questions. */
+                      answers?: Record<string, never>[]
+                      payments?: {
+                          amount_cents?: number
+                          currency?: string | null
+                          discount_cents?: number
+                          coupon_code?: string | null
+                          /** Format: date-time */
+                          paid_at?: string | null
+                          /** Format: date-time */
+                          refunded_at?: string | null
+                          /** Format: date-time */
+                          covers_until?: string | null
+                          /** Format: uri */
+                          receipt_url?: string | null
+                      }[]
+                      /** Format: date-time */
+                      approved_at?: string | null
+                      /** Format: date-time */
+                      created_at?: string
+                  })
+        }
         /** @description Physical location. All fields are null for a purely online event. For a `read_public` key on an event whose organizer hides the exact location, `name`, `address`, `lat` and `lng` are null. */
-        Location: {
+        WebhookLocation: {
             name: string | null
             address: string | null
             city: string | null
@@ -1006,7 +1894,7 @@ export interface components {
             lng: number | null
         }
         /** @description The base event shape, as returned by the list endpoint. */
-        Event: {
+        WebhookEvent: {
             /** @description Stable public id used in URLs and API paths. */
             hash: string
             slug: string
@@ -1016,16 +1904,24 @@ export interface components {
             status: components['schemas']['EventStatus']
             visibility: components['schemas']['EventVisibility']
             format: components['schemas']['EventFormat']
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description For a recurring series, its first session; see `next_session_at`.
+             */
             starts_at: string
             /** Format: date-time */
             ends_at: string
+            /**
+             * Format: date-time
+             * @description A recurring series' next session, as the event's card shows it. `null` for a one-off event and for a series with no session left.
+             */
+            next_session_at: string | null
             /**
              * @description IANA timezone; render `starts_at` / `ends_at` in this zone for wall-clock time.
              * @example Europe/Bratislava
              */
             timezone: string
-            location: components['schemas']['Location']
+            location: components['schemas']['WebhookLocation']
             /**
              * Format: uri
              * @description The join link. Always `null` for a `read_public` key.
@@ -1100,29 +1996,12 @@ export interface components {
              */
             url: string
         }
-        /** @description Where a listing-only event lives. */
-        ExternalListing: {
-            /**
-             * Format: uri
-             * @description The event's page on the other site.
-             */
-            url: string
-            /**
-             * @description The host of `url`, lower-cased and without `www.`.
-             * @example example.org
-             */
-            host_name: string
-            /** @description Who runs the event */
-            organizer_name: string | null
-            /** @description The event has no meaningful start time — show the date only. */
-            all_day: boolean
-        }
         /** @description The base event shape plus detail-only enrichments. */
-        EventDetail: components['schemas']['Event'] & {
+        WebhookEventDetail: components['schemas']['WebhookEvent'] & {
             guest_counts: components['schemas']['GuestCounts']
-            /** @description Capacity minus confirmed admissions; `null` when uncapped. */
+            /** @description Capacity minus every seat held (confirmed, unpaid holds and plus-ones included), as the event page counts it; `null` when uncapped. A ticket type's own cap can leave fewer. */
             spots_remaining: number | null
-            registration_questions: components['schemas']['RegistrationQuestion'][]
+            registration_questions: components['schemas']['WebhookQuestion'][]
             /** @description The event's open call for papers; `null` when none is open. */
             open_cfp: {
                 /** @description What the call is for */
@@ -1138,107 +2017,6 @@ export interface components {
                  */
                 url: string
             } | null
-        }
-        /** @description Venue fields to write. Every key is optional and only the ones you send are changed; send `"location": null` to clear the venue entirely. Mirrors the `Location` read shape, so you can read an event, edit a field and write it straight back. */
-        LocationWrite: {
-            name?: string | null
-            address?: string | null
-            city?: string | null
-            district?: string | null
-            /** @description ISO 3166-1 alpha-2. Overridden by the country of the city derived from `lat`/`lng` when those are supplied. */
-            country?: string | null
-            /** Format: double */
-            lat?: number | null
-            /** Format: double */
-            lng?: number | null
-        }
-        /**
-         * @description The writable fields of an event. **Unknown keys are rejected** with `400 validation_failed` rather than ignored, so a typo fails loudly instead of silently dropping data.
-         *
-         *     Not writable in v1: ticket tiers, registration questions, categories, calendars, recurrence, payment settings, and cover images. Create the event here, then finish it in the app.
-         */
-        EventWrite: {
-            title?: string
-            /** @description Markdown, the same encoding the app renders. */
-            description?: string | null
-            /** Format: date-time */
-            starts_at?: string
-            /**
-             * Format: date-time
-             * @description Must be after `starts_at`.
-             */
-            ends_at?: string
-            /**
-             * @description IANA timezone. Validated — an unknown zone is rejected. Attendees see wall-clock time in this zone.
-             * @example Europe/Warsaw
-             */
-            timezone?: string
-            location?: components['schemas']['LocationWrite']
-            /** Format: uri */
-            online_url?: string | null
-            format?: components['schemas']['EventFormat']
-            visibility?: components['schemas']['EventVisibility']
-            /** @description Positive integer, or `null` for uncapped. */
-            capacity?: number | null
-            /** @description `draft` or `published` only. **Defaults to `draft`** — omit it and the event is created but not publicly visible. Send `published` to make it live immediately. To cancel an event, use `POST /events/{slug}/cancel`. */
-            status?: components['schemas']['EventStatus']
-            /**
-             * @description Your own id for this event — whatever your system calls it. Optional,
-             *     at most 200 characters, and unique among the calendar's events (two
-             *     calendars may both use `42`).
-             *
-             *     On `POST` it makes the call repeatable: if an event of the key's
-             *     calendar already carries this id, that event is updated and you get
-             *     `200` instead of a second event and `201`.
-             *
-             *     On `PATCH` it just sets the id. If a **different** event of the
-             *     calendar already holds it, the request fails with `409 external_id_taken`.
-             *
-             *     Send `null` to detach the id from an event.
-             * @example yolk-1042
-             */
-            external_id?: string | null
-        }
-        /** @description `EventWrite` with the four fields every event needs. `slug` is not accepted here — the URL is derived from the title; rename it afterwards with `PATCH`. */
-        EventCreate: WithRequired<components['schemas']['EventWrite'], 'title' | 'starts_at' | 'ends_at' | 'timezone'>
-        /** @description `EventWrite` plus the event URL. Every field is optional. */
-        EventUpdate: components['schemas']['EventWrite'] & {
-            /** @description A new URL for the event. Slugified on write; a value already in use returns `409 slug_taken`. Old links stop working. */
-            slug?: string
-        }
-        /** @description Exactly one of `cover_url` or `preset_key`. */
-        CoverWrite: {
-            /**
-             * Format: uri
-             * @description A publicly reachable image URL that you host. Fetched once and mirrored into our storage; letterboxed to a square. Max 15 MB. Passing this event's current `cover_url` back is a no-op; passing any other cloomba-hosted URL is rejected.
-             */
-            cover_url?: string
-            /** @description A `key` from `GET /cover-presets`. */
-            preset_key?: string
-        }
-        CoverPreset: {
-            key: string
-            /** Format: uri */
-            url: string
-            alt: string | null
-            width: number
-            height: number
-            palette: {
-                [key: string]: unknown
-            } | null
-        }
-        CoverPresetList: {
-            /** @description The general covers, suited to any event. */
-            items: components['schemas']['CoverPreset'][]
-            /** @description Covers for a particular occasion, one entry per theme. */
-            groups: components['schemas']['CoverPresetGroup'][]
-        }
-        CoverPresetGroup: {
-            /** @description Stable identifier, such as `celebration`. */
-            key: string
-            /** @description The theme's English name. */
-            name: string
-            items: components['schemas']['CoverPreset'][]
         }
         /**
          * @description Registration tallies by status. `guests` counts registrations;
@@ -1258,7 +2036,7 @@ export interface components {
             tickets: number
         }
         /** @description A custom registration question. Answers correlate by `label`. */
-        RegistrationQuestion: {
+        WebhookQuestion: {
             label: string
             /** @description Optional supporting text shown under the question, in Markdown. `null` when unset. */
             description: string | null
@@ -1280,12 +2058,6 @@ export interface components {
             price_cents: number
             /** @description ISO 4217 currency code. */
             currency: string
-        }
-        /** @description One per-admission door credential. */
-        Ticket: {
-            token: string
-            /** Format: date-time */
-            checked_in_at: string | null
         }
         /** @description One admission of a registration. */
         AttendeeTicket: {
@@ -1349,6 +2121,10 @@ export interface components {
              * @description When the payment arrived. On an event that issues tickets before payment a guest can be `confirmed` and still owe — `paid_at: null` is how to tell.
              */
             paid_at: string | null
+            /** @description Money sent back by card */
+            refunded_cents?: number | null
+            /** Format: date-time */
+            refunded_at?: string | null
             /**
              * Format: date-time
              * @description For a guest approved and asked to pay: the checkout stays open until this time. `null` otherwise.
@@ -1374,330 +2150,6 @@ export interface components {
              * @description The last change to the registration — what `since` compares against.
              */
             updated_at: string
-        }
-        ScannedToken: {
-            /** @description The scanned string — a registration token, a per-admission ticket token, or a ticket's share URL. */
-            qr_token: string
-        }
-        /** @description The registration's check-in state after a check-in or its undo. */
-        CheckInResult: {
-            qr_token: string
-            status: components['schemas']['RsvpStatus']
-            /** Format: date-time */
-            checked_in_at: string | null
-            ticket_count: number
-            checked_in_tickets: number
-            tickets: components['schemas']['Ticket'][]
-        }
-        /** @description A file attached to a featured entry or to the event itself — slides, a recording, a document. */
-        FeaturedFile: {
-            kind: components['schemas']['FeaturedFileKind']
-            /** Format: uri */
-            url: string | null
-            mime_type: string
-            /** @description Size in bytes. */
-            size: number
-            title: string | null
-            /** @description Display order within the entry. */
-            position: number
-        }
-        /** @description A featured person or organization on the event. */
-        Featured: {
-            /** @description Stable public id. Session speakers cite the same value. */
-            hash: string
-            kind: components['schemas']['FeaturedKind']
-            /**
-             * @description The entry's own name, falling back to the linked account's display
-             *     name when the entry is a Cloomba user.
-             */
-            name: string | null
-            /** @description A short role or title line. */
-            headline: string | null
-            bio: string | null
-            /** Format: uri */
-            link: string | null
-            /**
-             * Format: uri
-             * @description The entry's own image, falling back to the linked account's avatar.
-             */
-            image_url: string | null
-            tier: components['schemas']['SponsorTier']
-            /** @description Display order within the kind. */
-            position: number
-            /** @description The linked Cloomba account, or `null` for an off-platform entry. */
-            username: string | null
-            files: components['schemas']['FeaturedFile'][]
-        }
-        /**
-         * @description A speaker on an agenda session — the slim view of a featured entry.
-         *     `hash` matches the entry in `GET /events/{slug}/credits`.
-         */
-        SessionSpeaker: {
-            hash: string
-            kind: components['schemas']['FeaturedKind']
-            name: string | null
-            headline: string | null
-            /** Format: uri */
-            image_url: string | null
-            username: string | null
-        }
-        /** @description One agenda session or talk. */
-        Session: {
-            /** @description Stable public id */
-            hash: string
-            title: string
-            description: string | null
-            /** Format: date-time */
-            starts_at: string
-            /** Format: date-time */
-            ends_at: string
-            /** @description Room */
-            location: string | null
-            /** @description Tie-breaker for sessions starting at the same time. */
-            position: number
-            speakers: components['schemas']['SessionSpeaker'][]
-        }
-        /** @description One photo or video posted to the event. */
-        MediaItem: {
-            /** @description Stable public id of the media item. */
-            ref: string
-            kind: components['schemas']['MediaKind']
-            /**
-             * Format: uri
-             * @description Delivery URL for the original file.
-             */
-            url: string | null
-            /**
-             * Format: uri
-             * @description Video poster frame; `null` for photos.
-             */
-            poster_url: string | null
-            mime_type: string
-            /** @description Size in bytes. */
-            size: number
-            width: number
-            height: number
-            /** @description Video length in seconds; `null` for photos. */
-            duration: number | null
-            caption: string | null
-            /**
-             * Format: date-time
-             * @description When the photo was taken, when the file carried that metadata.
-             */
-            taken_at: string | null
-            uploader: {
-                username: string
-                display_name: string | null
-            } | null
-            /** Format: date-time */
-            created_at: string
-        }
-        /** @description A ticket tier with its price and remaining seats. */
-        TicketType: {
-            /** @description Stable public id. Attendee rows cite this value. */
-            hash: string
-            /** @description Not unique within an event — join on `hash`. */
-            name: string
-            description: string | null
-            /** @description Integer minor units (cents). What it means depends on `price_kind`. */
-            price_cents: number
-            price_kind: components['schemas']['TicketPriceKind']
-            /** @description ISO 4217 currency code. */
-            currency: string
-            /** @description Seats allocated to this tier; `null` when uncapped. */
-            quantity: number | null
-            /** @description Remaining seats; `null` when uncapped. */
-            spots_left: number | null
-            sold_out: boolean
-            /** Format: date-time */
-            sales_starts_at: string | null
-            /** Format: date-time */
-            sales_ends_at: string | null
-            visibility: components['schemas']['TicketTypeVisibility']
-            /** @description Display order. */
-            position: number
-        }
-        /** @description The full set — not paginated; an event's featured list is inherently small. */
-        FeaturedList: {
-            items: components['schemas']['Featured'][]
-            total: number
-        }
-        /** @description The full agenda — not paginated. */
-        SessionList: {
-            items: components['schemas']['Session'][]
-            total: number
-        }
-        MediaList: {
-            items: components['schemas']['MediaItem'][]
-            /** @description Total photos and videos matching the query. */
-            total: number
-            limit: number
-            offset: number
-        }
-        /** @description The full tier set — not paginated. */
-        TicketTypeList: {
-            items: components['schemas']['TicketType'][]
-            total: number
-        }
-        /**
-         * @description The fields a credit write takes. On create, `kind` and `name` are required; on
-         *     update, every field is optional. Any other field answers `400 validation_failed`.
-         */
-        CreditWrite: {
-            kind?: components['schemas']['FeaturedKind']
-            name?: string | null
-            /** @description A short role or title line. */
-            headline?: string | null
-            bio?: string | null
-            /** Format: uri */
-            link?: string | null
-            /** @description For `kind = sponsor`. */
-            tier?: components['schemas']['SponsorTier']
-            /** @description Display order within the kind. */
-            position?: number
-            /**
-             * Format: uri
-             * @description A photo or logo to copy to Cloomba, or `null` to remove it.
-             */
-            image_url?: string | null
-        }
-        /**
-         * @description The fields a session write takes. On create, `title`, `starts_at` and `ends_at`
-         *     are required; on update, every field is optional. Any other field answers
-         *     `400 validation_failed`.
-         */
-        SessionWrite: {
-            title?: string
-            description?: string | null
-            /** Format: date-time */
-            starts_at?: string
-            /** Format: date-time */
-            ends_at?: string
-            /** @description Room */
-            location?: string | null
-            /** @description Tie-breaker for sessions starting at the same time. */
-            position?: number
-            /** @description Credit `hash` values of people on this event, in display order. */
-            speakers?: string[]
-        }
-        Deleted: {
-            /** @constant */
-            deleted: true
-        }
-        /** @description The event's own files — not paginated. */
-        MaterialList: {
-            items: components['schemas']['FeaturedFile'][]
-            total: number
-        }
-        /** @description An update the organizer posted on the event. */
-        OrganizerUpdate: {
-            /** @description Stable public id. */
-            hash: string
-            /** @description Markdown. */
-            body: string
-            /**
-             * @description Who reads it on the event page: `public` — anyone who can open the
-             *     event; `attendees` — the guests it was sent to.
-             * @enum {string}
-             */
-            visibility: 'public' | 'attendees'
-            /** @description Who posted it; `null` once that account is deleted. */
-            author: {
-                username: string
-                display_name: string | null
-            } | null
-            /**
-             * Format: uri
-             * @description The update's own page.
-             */
-            url: string
-            /** Format: date-time */
-            created_at: string
-            /** Format: date-time */
-            updated_at: string
-        }
-        /** @description Every update the key reads — not paginated. */
-        OrganizerUpdateList: {
-            items: components['schemas']['OrganizerUpdate'][]
-            total: number
-        }
-        CalendarImage: {
-            /** Format: uri */
-            url: string | null
-            width: number | null
-            height: number | null
-        } | null
-        /** @description A link on the calendar's page, in display order. */
-        CalendarLink: {
-            /** @description The detected platform: `website`, `github`, `linkedin`, … */
-            platform: string
-            /** @description The URL or handle as entered. */
-            value: string
-            /**
-             * Format: uri
-             * @description The link to open; `null` for a handle the platform can't build a URL from.
-             */
-            url: string | null
-            /**
-             * Format: uri
-             * @description The site's own icon, for a `website` link.
-             */
-            icon_url: string | null
-        }
-        /** @description A membership the calendar offers on its page. */
-        CalendarMembershipTier: {
-            /** @description Stable public id. A membership's `tier.hash` matches it. */
-            hash: string
-            /** @description The tier's name; `Member` for the calendar's built-in membership (`is_default`). */
-            name: string
-            description: string | null
-            /** @description Integer minor units (cents); `0` is free. */
-            price_cents: number
-            /** @description ISO 4217 currency code. */
-            currency: string | null
-            /**
-             * @description How often the price is paid.
-             * @enum {string}
-             */
-            period: 'once' | 'month' | 'year'
-            /** @description A request waits for the calendar's staff. */
-            requires_approval: boolean
-            /** @description `null` when uncapped. */
-            max_members: number | null
-            /** @description `null` when uncapped. */
-            spots_left: number | null
-            full: boolean
-            is_default: boolean
-            /** @description Display order. */
-            position: number
-        }
-        /** @description The key's calendar as a visitor sees its page — a community, in the app. */
-        Calendar: {
-            slug: string
-            name: string
-            /** @description Markdown. */
-            description: string | null
-            /**
-             * Format: uri
-             * @description The calendar's page.
-             */
-            url: string
-            logo: components['schemas']['CalendarImage']
-            banner: components['schemas']['CalendarImage']
-            links: components['schemas']['CalendarLink'][]
-            membership_tiers: components['schemas']['CalendarMembershipTier'][]
-        }
-        EventList: {
-            items: components['schemas']['Event'][]
-            /** @description Total events matching the query. */
-            total: number
-            limit: number
-            offset: number
-            /**
-             * Format: date-time
-             * @description Server time for this query. Store it and pass it back as `since` on your next call to fetch only what changed — this keeps your own clock out of the contract.
-             */
-            timestamp: string
         }
         AttendeeList: {
             items: components['schemas']['Attendee'][]
@@ -1785,18 +2237,6 @@ export interface components {
             /** Format: date-time */
             updated_at: string
         }
-        MembershipList: {
-            items: components['schemas']['Membership'][]
-            /** @description Total memberships matching the query. */
-            total: number
-            limit: number
-            offset: number
-            /**
-             * Format: date-time
-             * @description Server time for this query. Store it and pass it back as `since` on your next call to fetch only what changed — this keeps your own clock out of the contract.
-             */
-            timestamp: string
-        }
         /**
          * @description What changed. A webhook receives only the types it lists.
          * @enum {string}
@@ -1850,7 +2290,7 @@ export interface components {
             /** @enum {string} */
             type?: 'event.published' | 'event.updated' | 'event.cancelled'
             data?: {
-                event: components['schemas']['EventDetail']
+                event: components['schemas']['WebhookEventDetail']
             }
         }
         /** @description `event.deleted`. */
@@ -1894,7 +2334,7 @@ export interface components {
             event: components['schemas']['WebhookEventRef']
             /** @description The registration's token — present even when `attendee` is `null`. */
             qr_token: string
-            /** @description The registration as `GET /events/{slug}/attendees/{qr_token}` returns it; `null` once it is removed or erased. */
+            /** @description The registration, in the webhook's own shape; `null` once it is removed or erased. */
             attendee: components['schemas']['Attendee'] | null
         }
         /** @description `membership.created`. */
@@ -1915,34 +2355,8 @@ export interface components {
             calendar: components['schemas']['WebhookCalendarRef']
             /** @description The membership's `hash` — present even when `membership` is `null`. */
             membership_hash: string
-            /** @description The membership as `GET /memberships/{hash}` returns it; `null` once it is gone. */
+            /** @description The membership, in the webhook's own shape; `null` once it is gone. */
             membership: components['schemas']['Membership'] | null
-        }
-        /** @description Error body. Branch on `code`, never on `message`. */
-        Error: {
-            /** @enum {string} */
-            code:
-                | 'api_key_invalid'
-                | 'api_key_revoked'
-                | 'api_scope_forbidden'
-                | 'api_pro_required'
-                | 'event_not_found'
-                | 'rsvp_not_found'
-                | 'calendar_not_found'
-                | 'membership_not_found'
-                | 'validation_failed'
-                | 'rate_limited'
-                | 'slug_taken'
-                | 'external_id_taken'
-                | 'event_cancelled'
-                | 'event_ended'
-                | 'event_is_external'
-                | 'rsvp_not_checkinable'
-                | 'cover_fetch_failed'
-            /** @description Human-readable */
-            message: string
-            /** @description Optional structured context (e.g. `errors` for validation errors). */
-            details?: Record<string, never>
         }
     }
     responses: {
@@ -1963,9 +2377,10 @@ export interface components {
         }
         /**
          * @description The key can't reach this resource — an event outside the key's
-         *     calendar, an attendee, membership or materials endpoint with a
-         *     `read_public` key, or a write with a `read`-only key (all
-         *     `api_scope_forbidden`).
+         *     calendar, a guest, people or materials endpoint with a `read_public`
+         *     key, or a write with a `read`-only key (all `api_scope_forbidden`).
+         *     `forbidden` is the app's own refusal: the reader may not see this on
+         *     the event's page either, such as photos that are not public.
          *
          *     `api_pro_required` means the key's calendar is not currently eligible
          *     to write.
@@ -2090,6 +2505,21 @@ export interface components {
             }
             content?: never
         }
+        /** @description Nobody by that username or contact id is among the community's people (`person_not_found`). */
+        PersonNotFound: {
+            headers: {
+                [name: string]: unknown
+            }
+            content: {
+                /**
+                 * @example {
+                 *       "code": "person_not_found",
+                 *       "message": "That person is not among the people of this community."
+                 *     }
+                 */
+                'application/json': components['schemas']['Error']
+            }
+        }
         /** @description No registration matches that token (`rsvp_not_found`). */
         RsvpNotFound: {
             headers: {
@@ -2105,7 +2535,7 @@ export interface components {
                 'application/json': components['schemas']['Error']
             }
         }
-        /** @description The event is a listing that links out to another site, so it has no guests to check in (`event_is_external`). */
+        /** @description The event is a listing that links out to another site, so it has no guests (`event_is_external`). */
         EventIsExternal: {
             headers: {
                 [name: string]: unknown
@@ -2170,12 +2600,12 @@ export interface components {
          * @example t=1791374401,v1=9b1d…
          */
         CloombaSignature: string
-        /** @description Return only rows changed after this time (compared against the row's `updated_at`, so check-ins and approvals are included). Pass back the `timestamp` value from your previous response. Deletions are not conveyed — a consumer needing exact deletion semantics wants webhooks. */
+        /** @description Return only what changed after this time. Pass back the `timestamp` value from your previous response. Deletions are not conveyed — a consumer needing exact deletion semantics wants webhooks. */
         Since: string
-        /** @description Page size (default 50, max 100). */
-        Limit50: number
-        /** @description Page size (default 100, max 500). */
-        Limit100: number
+        /** @description What a ticket's QR code holds, URL-encoded: the registration's `qr_token`, a ticket's `token`, or a ticket's `share_url`. */
+        ScannedToken: string
+        /** @description The registration's `qr_token`, as the guest list gives it. */
+        RegistrationToken: string
         /** @description Number of items to skip. */
         Offset: number
     }
@@ -2188,19 +2618,22 @@ export interface operations {
     listEvents: {
         parameters: {
             query?: {
-                /** @description Page size (default 50, max 100). */
-                limit?: components['parameters']['Limit50']
+                /** @description Which events by time. With `since`, `all` unless set. */
+                time?: 'upcoming' | 'past' | 'all'
+                status?: components['schemas']['EventStatus']
+                visibility?: components['schemas']['EventVisibility']
+                /** @description Only events whose title contains this text. */
+                q?: string
+                /** @description Only events on or after this day. */
+                from?: string
+                /** @description Only events on or before this day. */
+                to?: string
+                /** @description Return only what changed after this time. Pass back the `timestamp` value from your previous response. Deletions are not conveyed — a consumer needing exact deletion semantics wants webhooks. */
+                since?: components['parameters']['Since']
+                /** @description Page size (default 50, max 200). */
+                limit?: number
                 /** @description Number of items to skip. */
                 offset?: components['parameters']['Offset']
-                /** @description Return only rows changed after this time (compared against the row's `updated_at`, so check-ins and approvals are included). Pass back the `timestamp` value from your previous response. Deletions are not conveyed — a consumer needing exact deletion semantics wants webhooks. */
-                since?: components['parameters']['Since']
-                /**
-                 * @description Listing-only events that link out to another site (see `external` on
-                 *     the event) are left out unless you ask for them: `include` returns
-                 *     them alongside the other events, `only` returns them alone. Any
-                 *     other value reads as absent.
-                 */
-                external?: 'include' | 'only'
             }
             header?: never
             path?: never
@@ -2218,6 +2651,7 @@ export interface operations {
                 }
             }
             401: components['responses']['Unauthorized']
+            422: components['responses']['ValidationFailed']
             429: components['responses']['RateLimited']
         }
     }
@@ -2230,27 +2664,11 @@ export interface operations {
         }
         requestBody: {
             content: {
-                /**
-                 * @example {
-                 *       "title": "Open Coffee Kraków",
-                 *       "starts_at": "2026-10-01T08:00:00Z",
-                 *       "ends_at": "2026-10-01T10:00:00Z",
-                 *       "timezone": "Europe/Warsaw",
-                 *       "status": "published",
-                 *       "external_id": "yolk-1042",
-                 *       "location": {
-                 *         "name": "Yolk",
-                 *         "address": "Lubicz 17",
-                 *         "city": "Kraków",
-                 *         "country": "PL"
-                 *       }
-                 *     }
-                 */
                 'application/json': components['schemas']['EventCreate']
             }
         }
         responses: {
-            /** @description An event with this `external_id` already existed and was updated. */
+            /** @description The event `external_id` matched, updated. */
             200: {
                 headers: {
                     [name: string]: unknown
@@ -2259,7 +2677,7 @@ export interface operations {
                     'application/json': components['schemas']['Event']
                 }
             }
-            /** @description The event was created. */
+            /** @description The new event. */
             201: {
                 headers: {
                     [name: string]: unknown
@@ -2268,9 +2686,9 @@ export interface operations {
                     'application/json': components['schemas']['Event']
                 }
             }
-            400: components['responses']['ValidationFailed']
             401: components['responses']['Unauthorized']
             403: components['responses']['Forbidden']
+            422: components['responses']['ValidationFailed']
             429: components['responses']['RateLimited']
         }
     }
@@ -2292,7 +2710,7 @@ export interface operations {
                     [name: string]: unknown
                 }
                 content: {
-                    'application/json': components['schemas']['EventDetail']
+                    'application/json': components['schemas']['Event']
                 }
             }
             401: components['responses']['Unauthorized']
@@ -2313,17 +2731,11 @@ export interface operations {
         }
         requestBody: {
             content: {
-                /**
-                 * @example {
-                 *       "capacity": 40,
-                 *       "description": "Doors at 8:00. Coffee is on us."
-                 *     }
-                 */
                 'application/json': components['schemas']['EventUpdate']
             }
         }
         responses: {
-            /** @description The updated event. */
+            /** @description The event after the change. */
             200: {
                 headers: {
                     [name: string]: unknown
@@ -2332,40 +2744,19 @@ export interface operations {
                     'application/json': components['schemas']['Event']
                 }
             }
-            400: components['responses']['ValidationFailed']
             401: components['responses']['Unauthorized']
             403: components['responses']['Forbidden']
             404: components['responses']['EventNotFound']
-            /** @description The requested `slug` is already in use (`slug_taken`), another event of the key's calendar already carries the requested `external_id` (`external_id_taken`), or `status` was sent for a cancelled event (`event_cancelled`). */
+            /** @description Another event of the calendar holds that `external_id` (`external_id_taken`), or the new slug is taken (`slug_taken`). */
             409: {
                 headers: {
                     [name: string]: unknown
                 }
                 content: {
-                    /**
-                     * @example {
-                     *       "code": "slug_taken",
-                     *       "message": "That event URL is already taken."
-                     *     }
-                     */
                     'application/json': components['schemas']['Error']
                 }
             }
-            /** @description `status` was sent for a completed event (`event_ended`). */
-            422: {
-                headers: {
-                    [name: string]: unknown
-                }
-                content: {
-                    /**
-                     * @example {
-                     *       "code": "event_ended",
-                     *       "message": "This event has ended."
-                     *     }
-                     */
-                    'application/json': components['schemas']['Error']
-                }
-            }
+            422: components['responses']['ValidationFailed']
             429: components['responses']['RateLimited']
         }
     }
@@ -2381,14 +2772,14 @@ export interface operations {
         }
         requestBody?: {
             content: {
-                /**
-                 * @example {
-                 *       "message": "The venue flooded overnight — we will announce a new date."
-                 *     }
-                 */
                 'application/json': {
                     /** @description A note to the guests, shown in the cancellation email. */
-                    message?: string | null
+                    message?: string
+                    /**
+                     * @description Send `false` to cancel without refunding the card payments.
+                     * @default true
+                     */
+                    refund?: boolean
                 }
             }
         }
@@ -2402,45 +2793,357 @@ export interface operations {
                     'application/json': components['schemas']['Event']
                 }
             }
-            400: components['responses']['ValidationFailed']
             401: components['responses']['Unauthorized']
             403: components['responses']['Forbidden']
             404: components['responses']['EventNotFound']
-            /**
-             * @description The event is already cancelled (`event_cancelled`), or it has already
-             *     started (`event_started`).
-             */
-            409: {
+            422: components['responses']['ValidationFailed']
+            429: components['responses']['RateLimited']
+        }
+    }
+    setEventCover: {
+        parameters: {
+            query?: never
+            header?: never
+            path: {
+                /** @description The event's URL slug, or its `hash`. */
+                slug: components['parameters']['Slug']
+            }
+            cookie?: never
+        }
+        requestBody: {
+            content: {
+                'application/json': components['schemas']['CoverWrite']
+            }
+        }
+        responses: {
+            /** @description The event with its new cover. */
+            200: {
                 headers: {
                     [name: string]: unknown
                 }
                 content: {
-                    /**
-                     * @example {
-                     *       "code": "event_cancelled",
-                     *       "message": "This event has already been cancelled."
-                     *     }
-                     */
+                    'application/json': components['schemas']['Event']
+                }
+            }
+            401: components['responses']['Unauthorized']
+            403: components['responses']['Forbidden']
+            404: components['responses']['EventNotFound']
+            /** @description The body is invalid (`validation_failed`), or the image could not be fetched (`cover_fetch_failed`, with the reason in `details.reason`). */
+            422: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
                     'application/json': components['schemas']['Error']
                 }
             }
             429: components['responses']['RateLimited']
         }
     }
+    clearEventCover: {
+        parameters: {
+            query?: never
+            header?: never
+            path: {
+                /** @description The event's URL slug, or its `hash`. */
+                slug: components['parameters']['Slug']
+            }
+            cookie?: never
+        }
+        requestBody?: never
+        responses: {
+            /** @description The event without a cover. */
+            200: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['Event']
+                }
+            }
+            401: components['responses']['Unauthorized']
+            403: components['responses']['Forbidden']
+            404: components['responses']['EventNotFound']
+            429: components['responses']['RateLimited']
+        }
+    }
+    listCoverPresets: {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        requestBody?: never
+        responses: {
+            /** @description The stock covers. */
+            200: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['CoverPresetList']
+                }
+            }
+            401: components['responses']['Unauthorized']
+            429: components['responses']['RateLimited']
+        }
+    }
+    listTicketTypes: {
+        parameters: {
+            query?: never
+            header?: never
+            path: {
+                /** @description The event's URL slug, or its `hash`. */
+                slug: components['parameters']['Slug']
+            }
+            cookie?: never
+        }
+        requestBody?: never
+        responses: {
+            /** @description The ticket types. */
+            200: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['TicketTypeList']
+                }
+            }
+            401: components['responses']['Unauthorized']
+            403: components['responses']['Forbidden']
+            404: components['responses']['EventNotFound']
+            429: components['responses']['RateLimited']
+        }
+    }
+    listGuests: {
+        parameters: {
+            query?: {
+                /** @description Only registrations in this status. */
+                status?: components['schemas']['RsvpStatus']
+                /** @description Only guests whose name or username contains this text. */
+                q?: string
+                order?:
+                    | 'created_at:asc'
+                    | 'created_at:desc'
+                    | 'name:asc'
+                    | 'name:desc'
+                    | 'status:asc'
+                    | 'status:desc'
+                    | 'checked_in_at:asc'
+                    | 'checked_in_at:desc'
+                /** @description Return only what changed after this time. Pass back the `timestamp` value from your previous response. Deletions are not conveyed — a consumer needing exact deletion semantics wants webhooks. */
+                since?: components['parameters']['Since']
+                /** @description Page size. The whole list (up to 1000) unless set. */
+                limit?: number
+                /** @description Number of items to skip. */
+                offset?: components['parameters']['Offset']
+            }
+            header?: never
+            path: {
+                /** @description The event's URL slug, or its `hash`. */
+                slug: components['parameters']['Slug']
+            }
+            cookie?: never
+        }
+        requestBody?: never
+        responses: {
+            /** @description The guest list. */
+            200: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['GuestList']
+                }
+            }
+            401: components['responses']['Unauthorized']
+            403: components['responses']['Forbidden']
+            404: components['responses']['EventNotFound']
+            422: components['responses']['ValidationFailed']
+            429: components['responses']['RateLimited']
+        }
+    }
+    getGuest: {
+        parameters: {
+            query?: never
+            header?: never
+            path: {
+                /** @description The event's URL slug, or its `hash`. */
+                slug: components['parameters']['Slug']
+                /** @description What a ticket's QR code holds, URL-encoded: the registration's `qr_token`, a ticket's `token`, or a ticket's `share_url`. */
+                qr_token: components['parameters']['ScannedToken']
+            }
+            cookie?: never
+        }
+        requestBody?: never
+        responses: {
+            /** @description The guest. */
+            200: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['Guest']
+                }
+            }
+            401: components['responses']['Unauthorized']
+            403: components['responses']['Forbidden']
+            404: components['responses']['RsvpNotFound']
+            429: components['responses']['RateLimited']
+        }
+    }
+    checkInGuest: {
+        parameters: {
+            query?: never
+            header?: never
+            path: {
+                /** @description The event's URL slug, or its `hash`. */
+                slug: components['parameters']['Slug']
+                /** @description What a ticket's QR code holds, URL-encoded: the registration's `qr_token`, a ticket's `token`, or a ticket's `share_url`. */
+                qr_token: components['parameters']['ScannedToken']
+            }
+            cookie?: never
+        }
+        requestBody?: never
+        responses: {
+            /** @description The registration after the check-in. */
+            200: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['CheckedInGuest']
+                }
+            }
+            401: components['responses']['Unauthorized']
+            403: components['responses']['Forbidden']
+            404: components['responses']['RsvpNotFound']
+            /** @description The registration is not confirmed (`rsvp_not_checkinable`). */
+            409: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['Error']
+                }
+            }
+            422: components['responses']['EventIsExternal']
+            429: components['responses']['RateLimited']
+        }
+    }
+    uncheckInGuest: {
+        parameters: {
+            query?: never
+            header?: never
+            path: {
+                /** @description The event's URL slug, or its `hash`. */
+                slug: components['parameters']['Slug']
+                /** @description What a ticket's QR code holds, URL-encoded: the registration's `qr_token`, a ticket's `token`, or a ticket's `share_url`. */
+                qr_token: components['parameters']['ScannedToken']
+            }
+            cookie?: never
+        }
+        requestBody?: never
+        responses: {
+            /** @description The registration after the undo. */
+            200: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['GuestAfterWrite']
+                }
+            }
+            401: components['responses']['Unauthorized']
+            403: components['responses']['Forbidden']
+            404: components['responses']['RsvpNotFound']
+            422: components['responses']['EventIsExternal']
+            429: components['responses']['RateLimited']
+        }
+    }
+    approveGuest: {
+        parameters: {
+            query?: never
+            header?: never
+            path: {
+                /** @description The event's URL slug, or its `hash`. */
+                slug: components['parameters']['Slug']
+                /** @description The registration's `qr_token`, as the guest list gives it. */
+                qr_token: components['parameters']['RegistrationToken']
+            }
+            cookie?: never
+        }
+        requestBody?: {
+            content: {
+                'application/json': {
+                    /**
+                     * @description How long a card-paid request holds its seat.
+                     * @default 168
+                     * @enum {integer}
+                     */
+                    pay_within_hours?: 24 | 72 | 168 | 336
+                }
+            }
+        }
+        responses: {
+            /** @description The registration after the decision. */
+            200: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['GuestAfterWrite']
+                }
+            }
+            401: components['responses']['Unauthorized']
+            403: components['responses']['Forbidden']
+            404: components['responses']['RsvpNotFound']
+            409: components['responses']['NotApprovable']
+            422: components['responses']['ValidationFailed']
+            429: components['responses']['RateLimited']
+        }
+    }
+    rejectGuest: {
+        parameters: {
+            query?: never
+            header?: never
+            path: {
+                /** @description The event's URL slug, or its `hash`. */
+                slug: components['parameters']['Slug']
+                /** @description The registration's `qr_token`, as the guest list gives it. */
+                qr_token: components['parameters']['RegistrationToken']
+            }
+            cookie?: never
+        }
+        requestBody?: never
+        responses: {
+            /** @description The registration after the decision. */
+            200: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['GuestAfterWrite']
+                }
+            }
+            401: components['responses']['Unauthorized']
+            403: components['responses']['Forbidden']
+            404: components['responses']['RsvpNotFound']
+            409: components['responses']['NotApprovable']
+            429: components['responses']['RateLimited']
+        }
+    }
     listAttendees: {
         parameters: {
             query?: {
+                status?: components['schemas']['RsvpStatus']
+                /** @description Return only what changed after this time. Pass back the `timestamp` value from your previous response. Deletions are not conveyed — a consumer needing exact deletion semantics wants webhooks. */
+                since?: components['parameters']['Since']
                 /** @description Page size (default 100, max 500). */
-                limit?: components['parameters']['Limit100']
+                limit?: number
                 /** @description Number of items to skip. */
                 offset?: components['parameters']['Offset']
-                /** @description Return only rows changed after this time (compared against the row's `updated_at`, so check-ins and approvals are included). Pass back the `timestamp` value from your previous response. Deletions are not conveyed — a consumer needing exact deletion semantics wants webhooks. */
-                since?: components['parameters']['Since']
-                /**
-                 * @description Optional filter by registration status. An unknown value returns
-                 *     `400 validation_failed` rather than an empty list.
-                 */
-                status?: components['schemas']['RsvpStatus']
             }
             header?: never
             path: {
@@ -2460,71 +3163,34 @@ export interface operations {
                     'application/json': components['schemas']['AttendeeList']
                 }
             }
-            400: components['responses']['ValidationFailed']
             401: components['responses']['Unauthorized']
             403: components['responses']['Forbidden']
             404: components['responses']['EventNotFound']
+            422: components['responses']['ValidationFailed']
             429: components['responses']['RateLimited']
         }
     }
-    getAttendee: {
+    listCredits: {
         parameters: {
             query?: never
             header?: never
             path: {
                 /** @description The event's URL slug, or its `hash`. */
                 slug: components['parameters']['Slug']
-                /** @description The registration token, a per-admission ticket token, or a ticket's share URL, URL-encoded. */
-                qr_token: string
             }
             cookie?: never
         }
         requestBody?: never
         responses: {
-            /** @description The registration. */
+            /** @description The credits. */
             200: {
                 headers: {
                     [name: string]: unknown
                 }
                 content: {
-                    'application/json': components['schemas']['Attendee']
+                    'application/json': components['schemas']['CreditList']
                 }
             }
-            401: components['responses']['Unauthorized']
-            403: components['responses']['Forbidden']
-            404: components['responses']['RsvpNotFound']
-            429: components['responses']['RateLimited']
-        }
-    }
-    listCredits: {
-        parameters: {
-            query?: {
-                /**
-                 * @description Optional filter by role: one kind, or several separated by
-                 *     commas (`?kind=speaker,mentor`). An unknown value returns
-                 *     `400 validation_failed` rather than an empty list.
-                 */
-                kind?: components['schemas']['FeaturedKind'][]
-            }
-            header?: never
-            path: {
-                /** @description The event's URL slug, or its `hash`. */
-                slug: components['parameters']['Slug']
-            }
-            cookie?: never
-        }
-        requestBody?: never
-        responses: {
-            /** @description The event's credits. */
-            200: {
-                headers: {
-                    [name: string]: unknown
-                }
-                content: {
-                    'application/json': components['schemas']['FeaturedList']
-                }
-            }
-            400: components['responses']['ValidationFailed']
             401: components['responses']['Unauthorized']
             403: components['responses']['Forbidden']
             404: components['responses']['EventNotFound']
@@ -2543,14 +3209,6 @@ export interface operations {
         }
         requestBody: {
             content: {
-                /**
-                 * @example {
-                 *       "kind": "speaker",
-                 *       "name": "Ada Lovelace",
-                 *       "headline": "Analyst, Analytical Engine",
-                 *       "image_url": "https://example.com/ada.jpg"
-                 *     }
-                 */
                 'application/json': components['schemas']['CreditWrite']
             }
         }
@@ -2561,10 +3219,9 @@ export interface operations {
                     [name: string]: unknown
                 }
                 content: {
-                    'application/json': components['schemas']['Featured']
+                    'application/json': components['schemas']['Credit']
                 }
             }
-            400: components['responses']['ValidationFailed']
             401: components['responses']['Unauthorized']
             403: components['responses']['Forbidden']
             404: components['responses']['EventNotFound']
@@ -2586,7 +3243,7 @@ export interface operations {
         }
         requestBody?: never
         responses: {
-            /** @description The credit was removed. */
+            /** @description Removed. */
             200: {
                 headers: {
                     [name: string]: unknown
@@ -2598,7 +3255,6 @@ export interface operations {
             401: components['responses']['Unauthorized']
             403: components['responses']['Forbidden']
             404: components['responses']['CreditNotFound']
-            422: components['responses']['EventIsExternal']
             429: components['responses']['RateLimited']
         }
     }
@@ -2616,25 +3272,19 @@ export interface operations {
         }
         requestBody: {
             content: {
-                /**
-                 * @example {
-                 *       "headline": "Keynote speaker"
-                 *     }
-                 */
                 'application/json': components['schemas']['CreditWrite']
             }
         }
         responses: {
-            /** @description The updated credit. */
+            /** @description The credit after the change. */
             200: {
                 headers: {
                     [name: string]: unknown
                 }
                 content: {
-                    'application/json': components['schemas']['Featured']
+                    'application/json': components['schemas']['Credit']
                 }
             }
-            400: components['responses']['ValidationFailed']
             401: components['responses']['Unauthorized']
             403: components['responses']['Forbidden']
             404: components['responses']['CreditNotFound']
@@ -2654,7 +3304,7 @@ export interface operations {
         }
         requestBody?: never
         responses: {
-            /** @description The event's agenda. */
+            /** @description The sessions. */
             200: {
                 headers: {
                     [name: string]: unknown
@@ -2681,17 +3331,6 @@ export interface operations {
         }
         requestBody: {
             content: {
-                /**
-                 * @example {
-                 *       "title": "Opening keynote",
-                 *       "starts_at": "2027-03-01T09:00:00Z",
-                 *       "ends_at": "2027-03-01T10:00:00Z",
-                 *       "location": "Hall A",
-                 *       "speakers": [
-                 *         "Ab3dE9xYz1"
-                 *       ]
-                 *     }
-                 */
                 'application/json': components['schemas']['SessionWrite']
             }
         }
@@ -2705,11 +3344,10 @@ export interface operations {
                     'application/json': components['schemas']['Session']
                 }
             }
-            400: components['responses']['ValidationFailed']
             401: components['responses']['Unauthorized']
             403: components['responses']['Forbidden']
             404: components['responses']['EventNotFound']
-            422: components['responses']['EventIsExternal']
+            422: components['responses']['ProgramWriteRefused']
             429: components['responses']['RateLimited']
         }
     }
@@ -2727,7 +3365,7 @@ export interface operations {
         }
         requestBody?: never
         responses: {
-            /** @description The session was removed. */
+            /** @description Removed. */
             200: {
                 headers: {
                     [name: string]: unknown
@@ -2739,7 +3377,6 @@ export interface operations {
             401: components['responses']['Unauthorized']
             403: components['responses']['Forbidden']
             404: components['responses']['SessionNotFound']
-            422: components['responses']['EventIsExternal']
             429: components['responses']['RateLimited']
         }
     }
@@ -2757,16 +3394,11 @@ export interface operations {
         }
         requestBody: {
             content: {
-                /**
-                 * @example {
-                 *       "location": "Hall B"
-                 *     }
-                 */
                 'application/json': components['schemas']['SessionWrite']
             }
         }
         responses: {
-            /** @description The updated session. */
+            /** @description The session after the change. */
             200: {
                 headers: {
                     [name: string]: unknown
@@ -2775,26 +3407,20 @@ export interface operations {
                     'application/json': components['schemas']['Session']
                 }
             }
-            400: components['responses']['ValidationFailed']
             401: components['responses']['Unauthorized']
             403: components['responses']['Forbidden']
             404: components['responses']['SessionNotFound']
-            422: components['responses']['EventIsExternal']
+            422: components['responses']['ProgramWriteRefused']
             429: components['responses']['RateLimited']
         }
     }
     listMedia: {
         parameters: {
             query?: {
-                /** @description Page size (default 100, max 500). */
-                limit?: components['parameters']['Limit100']
+                /** @description Page size, one of the listed values; any other value answers the default. */
+                limit?: 8 | 16 | 32 | 64 | 96 | 128
                 /** @description Number of items to skip. */
                 offset?: components['parameters']['Offset']
-                /**
-                 * @description Optional filter by media type. An unknown value returns
-                 *     `400 validation_failed` rather than an empty list.
-                 */
-                kind?: components['schemas']['MediaKind']
             }
             header?: never
             path: {
@@ -2812,34 +3438,6 @@ export interface operations {
                 }
                 content: {
                     'application/json': components['schemas']['MediaList']
-                }
-            }
-            400: components['responses']['ValidationFailed']
-            401: components['responses']['Unauthorized']
-            403: components['responses']['Forbidden']
-            404: components['responses']['EventNotFound']
-            429: components['responses']['RateLimited']
-        }
-    }
-    listTicketTypes: {
-        parameters: {
-            query?: never
-            header?: never
-            path: {
-                /** @description The event's URL slug, or its `hash`. */
-                slug: components['parameters']['Slug']
-            }
-            cookie?: never
-        }
-        requestBody?: never
-        responses: {
-            /** @description The event's ticket tiers. */
-            200: {
-                headers: {
-                    [name: string]: unknown
-                }
-                content: {
-                    'application/json': components['schemas']['TicketTypeList']
                 }
             }
             401: components['responses']['Unauthorized']
@@ -2860,13 +3458,13 @@ export interface operations {
         }
         requestBody?: never
         responses: {
-            /** @description The event's files. */
+            /** @description The files. */
             200: {
                 headers: {
                     [name: string]: unknown
                 }
                 content: {
-                    'application/json': components['schemas']['MaterialList']
+                    'application/json': components['schemas']['Materials']
                 }
             }
             401: components['responses']['Unauthorized']
@@ -2887,280 +3485,18 @@ export interface operations {
         }
         requestBody?: never
         responses: {
-            /** @description The event's updates. */
+            /** @description The updates. */
             200: {
                 headers: {
                     [name: string]: unknown
                 }
                 content: {
-                    'application/json': components['schemas']['OrganizerUpdateList']
+                    'application/json': components['schemas']['UpdateList']
                 }
             }
             401: components['responses']['Unauthorized']
             403: components['responses']['Forbidden']
             404: components['responses']['EventNotFound']
-            429: components['responses']['RateLimited']
-        }
-    }
-    setEventCover: {
-        parameters: {
-            query?: never
-            header?: never
-            path: {
-                /** @description The event's URL slug, or its `hash`. */
-                slug: components['parameters']['Slug']
-            }
-            cookie?: never
-        }
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "cover_url": "https://yolkfolk.pl/img/open-coffee.jpg"
-                 *     }
-                 */
-                'application/json': components['schemas']['CoverWrite']
-            }
-        }
-        responses: {
-            /** @description The event, with its new `cover_url`. */
-            200: {
-                headers: {
-                    [name: string]: unknown
-                }
-                content: {
-                    'application/json': components['schemas']['Event']
-                }
-            }
-            400: components['responses']['ValidationFailed']
-            401: components['responses']['Unauthorized']
-            403: components['responses']['Forbidden']
-            404: components['responses']['EventNotFound']
-            /** @description The image could not be fetched from that URL — unreachable, not an image, too large (15 MB max), or a blocked address (`cover_fetch_failed`). */
-            422: {
-                headers: {
-                    [name: string]: unknown
-                }
-                content: {
-                    /**
-                     * @example {
-                     *       "code": "cover_fetch_failed",
-                     *       "message": "The cover image could not be fetched from that URL."
-                     *     }
-                     */
-                    'application/json': components['schemas']['Error']
-                }
-            }
-            429: components['responses']['RateLimited']
-        }
-    }
-    clearEventCover: {
-        parameters: {
-            query?: never
-            header?: never
-            path: {
-                /** @description The event's URL slug, or its `hash`. */
-                slug: components['parameters']['Slug']
-            }
-            cookie?: never
-        }
-        requestBody?: never
-        responses: {
-            /** @description The event, with `cover_url` now null. */
-            200: {
-                headers: {
-                    [name: string]: unknown
-                }
-                content: {
-                    'application/json': components['schemas']['Event']
-                }
-            }
-            401: components['responses']['Unauthorized']
-            403: components['responses']['Forbidden']
-            404: components['responses']['EventNotFound']
-            429: components['responses']['RateLimited']
-        }
-    }
-    listCoverPresets: {
-        parameters: {
-            query?: never
-            header?: never
-            path?: never
-            cookie?: never
-        }
-        requestBody?: never
-        responses: {
-            /** @description The cover library. */
-            200: {
-                headers: {
-                    [name: string]: unknown
-                }
-                content: {
-                    'application/json': components['schemas']['CoverPresetList']
-                }
-            }
-            401: components['responses']['Unauthorized']
-            429: components['responses']['RateLimited']
-        }
-    }
-    checkIn: {
-        parameters: {
-            query?: never
-            header?: never
-            path: {
-                /** @description The event's URL slug, or its `hash`. */
-                slug: components['parameters']['Slug']
-            }
-            cookie?: never
-        }
-        requestBody: {
-            content: {
-                'application/json': components['schemas']['ScannedToken']
-            }
-        }
-        responses: {
-            /** @description The updated check-in state. */
-            200: {
-                headers: {
-                    [name: string]: unknown
-                }
-                content: {
-                    'application/json': components['schemas']['CheckInResult']
-                }
-            }
-            400: components['responses']['ValidationFailed']
-            401: components['responses']['Unauthorized']
-            403: components['responses']['Forbidden']
-            404: components['responses']['RsvpNotFound']
-            /** @description The registration is not confirmed (`rsvp_not_checkinable`). */
-            409: {
-                headers: {
-                    [name: string]: unknown
-                }
-                content: {
-                    /**
-                     * @example {
-                     *       "code": "rsvp_not_checkinable",
-                     *       "message": "Only a confirmed RSVP can be checked in."
-                     *     }
-                     */
-                    'application/json': components['schemas']['Error']
-                }
-            }
-            422: components['responses']['EventIsExternal']
-            429: components['responses']['RateLimited']
-        }
-    }
-    uncheckIn: {
-        parameters: {
-            query?: never
-            header?: never
-            path: {
-                /** @description The event's URL slug, or its `hash`. */
-                slug: components['parameters']['Slug']
-            }
-            cookie?: never
-        }
-        requestBody: {
-            content: {
-                'application/json': components['schemas']['ScannedToken']
-            }
-        }
-        responses: {
-            /** @description The updated check-in state. */
-            200: {
-                headers: {
-                    [name: string]: unknown
-                }
-                content: {
-                    'application/json': components['schemas']['CheckInResult']
-                }
-            }
-            400: components['responses']['ValidationFailed']
-            401: components['responses']['Unauthorized']
-            403: components['responses']['Forbidden']
-            404: components['responses']['RsvpNotFound']
-            422: components['responses']['EventIsExternal']
-            429: components['responses']['RateLimited']
-        }
-    }
-    approveAttendee: {
-        parameters: {
-            query?: never
-            header?: never
-            path: {
-                /** @description The event's URL slug, or its `hash`. */
-                slug: components['parameters']['Slug']
-                /** @description The registration token, a per-admission ticket token, or a ticket's share URL, URL-encoded. */
-                qr_token: string
-            }
-            cookie?: never
-        }
-        requestBody?: {
-            content: {
-                /**
-                 * @example {
-                 *       "pay_within_hours": 72
-                 *     }
-                 */
-                'application/json': {
-                    /**
-                     * @description How long a card-paid request holds its seat; ignored for a free one.
-                     * @default 168
-                     * @enum {integer}
-                     */
-                    pay_within_hours?: 24 | 72 | 168 | 336
-                }
-            }
-        }
-        responses: {
-            /** @description The registration after the decision. */
-            200: {
-                headers: {
-                    [name: string]: unknown
-                }
-                content: {
-                    'application/json': components['schemas']['Attendee']
-                }
-            }
-            400: components['responses']['ValidationFailed']
-            401: components['responses']['Unauthorized']
-            403: components['responses']['Forbidden']
-            404: components['responses']['RsvpNotFound']
-            409: components['responses']['NotApprovable']
-            422: components['responses']['EventIsExternal']
-            429: components['responses']['RateLimited']
-        }
-    }
-    rejectAttendee: {
-        parameters: {
-            query?: never
-            header?: never
-            path: {
-                /** @description The event's URL slug, or its `hash`. */
-                slug: components['parameters']['Slug']
-                /** @description The registration token, a per-admission ticket token, or a ticket's share URL, URL-encoded. */
-                qr_token: string
-            }
-            cookie?: never
-        }
-        requestBody?: never
-        responses: {
-            /** @description The registration after the decision. */
-            200: {
-                headers: {
-                    [name: string]: unknown
-                }
-                content: {
-                    'application/json': components['schemas']['Attendee']
-                }
-            }
-            400: components['responses']['ValidationFailed']
-            401: components['responses']['Unauthorized']
-            403: components['responses']['Forbidden']
-            404: components['responses']['RsvpNotFound']
-            409: components['responses']['NotApprovable']
-            422: components['responses']['EventIsExternal']
             429: components['responses']['RateLimited']
         }
     }
@@ -3173,13 +3509,13 @@ export interface operations {
         }
         requestBody?: never
         responses: {
-            /** @description The calendar. */
+            /** @description The community. */
             200: {
                 headers: {
                     [name: string]: unknown
                 }
                 content: {
-                    'application/json': components['schemas']['Calendar']
+                    'application/json': components['schemas']['Community']
                 }
             }
             401: components['responses']['Unauthorized']
@@ -3190,14 +3526,13 @@ export interface operations {
     listCalendarEvents: {
         parameters: {
             query?: {
-                /** @description Page size (default 50, max 100). */
-                limit?: components['parameters']['Limit50']
+                time?: 'upcoming' | 'past'
+                /** @description Listings that only link to another site. */
+                external?: 'include' | 'only' | 'exclude'
+                /** @description Page size, one of the listed values; any other value answers the default. */
+                limit?: 4 | 8 | 16 | 32 | 64 | 96 | 128
                 /** @description Number of items to skip. */
                 offset?: components['parameters']['Offset']
-                /** @description Return only rows changed after this time (compared against the row's `updated_at`, so check-ins and approvals are included). Pass back the `timestamp` value from your previous response. Deletions are not conveyed — a consumer needing exact deletion semantics wants webhooks. */
-                since?: components['parameters']['Since']
-                /** @description As on `GET /events`. */
-                external?: 'include' | 'only'
             }
             header?: never
             path?: never
@@ -3211,28 +3546,31 @@ export interface operations {
                     [name: string]: unknown
                 }
                 content: {
-                    'application/json': components['schemas']['EventList']
+                    'application/json': components['schemas']['CommunityEventList']
                 }
             }
             401: components['responses']['Unauthorized']
-            404: components['responses']['CalendarNotFound']
             429: components['responses']['RateLimited']
         }
     }
-    listMemberships: {
+    listPeople: {
         parameters: {
             query?: {
-                /** @description Page size (default 100, max 500). */
-                limit?: components['parameters']['Limit100']
+                /**
+                 * @description `all`, `follower`, `attendee`, `contact`, `members` (holding a
+                 *     membership), `pending` (applications and unpaid approvals),
+                 *     `unsubscribed`, `banned`, `tag:<ref>` or `tier:<hash>`.
+                 */
+                filter?: string
+                /** @description Only people whose name, username or shown email contains this text. */
+                q?: string
+                order?: 'since:desc' | 'since:asc' | 'name:asc' | 'name:desc' | 'email:asc' | 'email:desc'
+                /** @description Return only what changed after this time. Pass back the `timestamp` value from your previous response. Deletions are not conveyed — a consumer needing exact deletion semantics wants webhooks. */
+                since?: components['parameters']['Since']
+                /** @description Page size (default 32, max 128). */
+                limit?: number
                 /** @description Number of items to skip. */
                 offset?: components['parameters']['Offset']
-                /** @description Return only rows changed after this time (compared against the row's `updated_at`, so check-ins and approvals are included). Pass back the `timestamp` value from your previous response. Deletions are not conveyed — a consumer needing exact deletion semantics wants webhooks. */
-                since?: components['parameters']['Since']
-                /**
-                 * @description Optional filter by membership status. An unknown value returns
-                 *     `400 validation_failed` rather than an empty list.
-                 */
-                status?: components['schemas']['MembershipStatus']
             }
             header?: never
             path?: never
@@ -3240,59 +3578,70 @@ export interface operations {
         }
         requestBody?: never
         responses: {
-            /** @description A page of memberships. */
+            /** @description A page of people. */
             200: {
                 headers: {
                     [name: string]: unknown
                 }
                 content: {
-                    'application/json': components['schemas']['MembershipList']
+                    'application/json': components['schemas']['PersonList']
                 }
             }
-            400: components['responses']['ValidationFailed']
             401: components['responses']['Unauthorized']
             403: components['responses']['Forbidden']
+            422: components['responses']['ValidationFailed']
             429: components['responses']['RateLimited']
         }
     }
-    getMembership: {
+    getPerson: {
         parameters: {
             query?: never
             header?: never
             path: {
-                /** @description The membership's `hash`. */
-                hash: string
+                username: string
             }
             cookie?: never
         }
         requestBody?: never
         responses: {
-            /** @description The membership. */
+            /** @description The person. */
             200: {
                 headers: {
                     [name: string]: unknown
                 }
                 content: {
-                    'application/json': components['schemas']['Membership']
+                    'application/json': components['schemas']['PersonDetail']
                 }
             }
             401: components['responses']['Unauthorized']
             403: components['responses']['Forbidden']
-            /** @description No such membership on the key's calendar (`membership_not_found`). */
-            404: {
+            404: components['responses']['PersonNotFound']
+            429: components['responses']['RateLimited']
+        }
+    }
+    getPersonByContact: {
+        parameters: {
+            query?: never
+            header?: never
+            path: {
+                contact_id: number
+            }
+            cookie?: never
+        }
+        requestBody?: never
+        responses: {
+            /** @description The person. */
+            200: {
                 headers: {
                     [name: string]: unknown
                 }
                 content: {
-                    /**
-                     * @example {
-                     *       "code": "membership_not_found",
-                     *       "message": "Membership not found."
-                     *     }
-                     */
-                    'application/json': components['schemas']['Error']
+                    'application/json': components['schemas']['PersonDetail']
                 }
             }
+            401: components['responses']['Unauthorized']
+            403: components['responses']['Forbidden']
+            404: components['responses']['PersonNotFound']
             429: components['responses']['RateLimited']
         }
     }

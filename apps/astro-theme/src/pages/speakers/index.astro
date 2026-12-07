@@ -1,5 +1,5 @@
 ---
-import { formatDayHeading } from '@cloomba/core'
+import { formatDayHeading, openCallUrl } from '@cloomba/core'
 
 import CallBanner from '@/components/CallBanner.astro'
 import ComingSoon from '@/components/ComingSoon.astro'
@@ -7,12 +7,15 @@ import PageHeader from '@/components/PageHeader.astro'
 import Base from '@/layouts/Base.astro'
 import { config } from '@/lib/config'
 import { callsOpen, loadEvent, loadSpeakers } from '@/lib/data'
+import { embedOrigin } from '@/lib/env'
 import { hasPage } from '@/lib/nav'
 import { speakerPath } from '@/lib/slugs'
 import { locale, t } from '@/lib/strings'
 
 const [speakers, event] = await Promise.all([loadSpeakers(), loadEvent()])
-const openCall = event.open_cfp
+// A call for papers lives on the event's community: its page is on Cloomba.
+const openCall = event.open_cfp && event.calendar ? event.open_cfp : null
+const openCallHref = openCall && event.calendar ? openCallUrl(embedOrigin, event.calendar.slug, openCall.ref) : null
 const openCallLine = [
     openCall?.title,
     openCall?.closes_at &&
@@ -55,11 +58,11 @@ const cfpOpen = (await hasPage('call-for-papers')) && (await callsOpen())
             }
         </ul>
         {
-            openCall && (
+            openCall && openCallHref && (
                 <CallBanner
                     title={t('speakers.call_title')}
                     body={openCallLine}
-                    href={openCall.url}
+                    href={openCallHref}
                     label={t('speakers.call_label')}
                 />
             )

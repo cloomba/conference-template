@@ -1,5 +1,5 @@
 ---
-import { formatDayHeading, formatTimeRange, groupByDay, groupByLocation } from '@cloomba/core'
+import { eventPageUrl, formatDayHeading, formatTimeRange, groupByDay, groupByLocation } from '@cloomba/core'
 
 import DayGrid from '@/components/agenda/DayGrid.astro'
 import ComingSoon from '@/components/ComingSoon.astro'
@@ -8,7 +8,7 @@ import PageHeader from '@/components/PageHeader.astro'
 import Base from '@/layouts/Base.astro'
 import { config } from '@/lib/config'
 import { loadEvent, loadSessions } from '@/lib/data'
-import { browserBaseUrl } from '@/lib/env'
+import { browserBaseUrl, embedOrigin } from '@/lib/env'
 import { sessionPath } from '@/lib/slugs'
 import { locale, strings, t } from '@/lib/strings'
 
@@ -65,7 +65,11 @@ const filterCss =
             {
                 config.cloomba_agenda_link && (
                     <p class='mt-1 text-sm'>
-                        <a href={event.url} rel='noopener' class='text-primary hover:underline'>
+                        <a
+                            href={eventPageUrl(embedOrigin, event.slug)}
+                            rel='noopener'
+                            class='text-primary hover:underline'
+                        >
                             {t('agenda.on_cloomba')}
                         </a>
                     </p>

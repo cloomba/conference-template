@@ -8,14 +8,18 @@
 
 import type { components, operations } from './schema'
 
+// The API answers what the Cloomba app shows on the same screen, so these are the app's
+// own shapes: an event as its page has it, a card as a list has it, and so on.
 export type Event = components['schemas']['Event']
-export type EventDetail = components['schemas']['EventDetail']
+export type EventCard = components['schemas']['EventCard']
 export type EventList = components['schemas']['EventList']
-export type Attendee = components['schemas']['Attendee']
-export type AttendeeList = components['schemas']['AttendeeList']
-export type Featured = components['schemas']['Featured']
-export type FeaturedList = components['schemas']['FeaturedList']
-export type FeaturedFile = components['schemas']['FeaturedFile']
+export type EventPlace = components['schemas']['EventPlace']
+export type Guest = components['schemas']['Guest']
+export type GuestList = components['schemas']['GuestList']
+export type CheckedInGuest = components['schemas']['CheckedInGuest']
+export type Credit = components['schemas']['Credit']
+export type CreditList = components['schemas']['CreditList']
+export type CreditFile = components['schemas']['CreditFile']
 export type Session = components['schemas']['Session']
 export type SessionList = components['schemas']['SessionList']
 export type SessionSpeaker = components['schemas']['SessionSpeaker']
@@ -23,8 +27,7 @@ export type MediaItem = components['schemas']['MediaItem']
 export type MediaList = components['schemas']['MediaList']
 export type TicketType = components['schemas']['TicketType']
 export type TicketTypeList = components['schemas']['TicketTypeList']
-export type CheckInResult = components['schemas']['CheckInResult']
-export type Location = components['schemas']['Location']
+export type PersonRef = components['schemas']['PersonRef']
 export type ApiErrorBody = components['schemas']['Error']
 
 export type EventStatus = components['schemas']['EventStatus']
@@ -102,33 +105,30 @@ export const createClient = (options: CloombaClientOptions) => {
     const slugPath = (slug: string, rest = '') => `/events/${encodeURIComponent(slug)}${rest}`
 
     return {
-        /** Your events, newest start date first. */
+        /** Your calendar's events, the coming ones soonest first; `since` for only what changed. */
         listEvents: (query?: Query<'listEvents'>) => request<EventList>('/events', query),
-        /** One event with guest counts, capacity, and registration questions. */
-        getEvent: (slug: string) => request<EventDetail>(slugPath(slug)),
-        /** The registration list with consented contact data and answers. */
-        listAttendees: (slug: string, query?: Query<'listAttendees'>) =>
-            request<AttendeeList>(slugPath(slug, '/attendees'), query),
-        /** Look up one registration by its token, or by the string its ticket QR carries. */
-        getAttendee: (slug: string, qrToken: string) =>
-            request<Attendee>(slugPath(slug, `/attendees/${encodeURIComponent(qrToken)}`)),
-        /** Speakers, hosts, organizers, partners, sponsors — optionally narrowed by kind. */
-        listCredits: (slug: string, query?: Query<'listCredits'>) =>
-            request<FeaturedList>(slugPath(slug, '/credits'), query),
+        /** One event, as its page shows it: ticket types and registration questions included. */
+        getEvent: (slug: string) => request<Event>(slugPath(slug)),
+        /** The guest list with consented contact data and answers; `since` for only what changed. */
+        listGuests: (slug: string, query?: Query<'listGuests'>) => request<GuestList>(slugPath(slug, '/rsvps'), query),
+        /** Look up one guest by the registration's token, or by the string a ticket's QR carries. */
+        getGuest: (slug: string, qrToken: string) =>
+            request<Guest>(slugPath(slug, `/rsvps/${encodeURIComponent(qrToken)}`)),
+        /** Speakers, hosts, organizers, partners, sponsors — each with its `kind`. */
+        listCredits: (slug: string) => request<CreditList>(slugPath(slug, '/credits')),
         /** The agenda in running order, speakers nested on each session. */
         listSessions: (slug: string) => request<SessionList>(slugPath(slug, '/sessions')),
-        /** The event's photos and videos — optionally narrowed by kind. */
+        /** The event's photos and videos, each with its `kind`. */
         listMedia: (slug: string, query?: Query<'listMedia'>) => request<MediaList>(slugPath(slug, '/media'), query),
-        /** Ticket tiers with prices and seats left. */
+        /** Ticket types with prices and seats left. */
         listTicketTypes: (slug: string) => request<TicketTypeList>(slugPath(slug, '/ticket-types')),
         /**
          * Check a guest in (requires a read_write key on an account with write access — `api_pro_required`
          * otherwise). Accepts a registration token, a ticket token, or a ticket's share URL.
          */
         checkIn: (slug: string, qrToken: string) =>
-            request<CheckInResult>(slugPath(slug, '/check-in'), undefined, {
+            request<CheckedInGuest>(slugPath(slug, `/rsvps/${encodeURIComponent(qrToken)}/check-in`), undefined, {
                 method: 'POST',
-                body: JSON.stringify({ qr_token: qrToken }),
             }),
     }
 }

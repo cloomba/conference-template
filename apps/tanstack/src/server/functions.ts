@@ -100,7 +100,8 @@ export const getHome = createServerFn({ method: 'GET' })
                 talks: sessions.filter((session) => session.location !== null).length,
                 sponsors: sponsors.length,
                 days: countDays(sessions, event.timezone),
-                confirmedGuests: event.guest_counts.confirmed.guests,
+                // The people coming, as the event's own page counts them for a visitor.
+                confirmedGuests: event.tab_counts.going,
             },
             aboutHtml: teaser ? renderMarkdown(teaser) : null,
             agenda: toAgendaPreview(sessions, event.timezone),
@@ -185,7 +186,10 @@ export const getSpeakers = createServerFn({ method: 'GET' })
         const event = await loadEvent()
         return {
             speakers: (await loadSpeakers()).map(toPerson),
-            openCall: event.open_cfp ? toOpenCall(event.open_cfp, event.timezone) : null,
+            openCall:
+                event.open_cfp && event.calendar
+                    ? toOpenCall(event.open_cfp, event.calendar.slug, event.timezone)
+                    : null,
             cfpOpen: hasPage('call-for-papers') && (await callsOpen()),
         }
     })
